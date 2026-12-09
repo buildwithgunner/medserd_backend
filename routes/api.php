@@ -5,13 +5,13 @@ use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\BookingController;
 use App\Http\Controllers\Api\V1\ConsultationController;
 use App\Http\Controllers\Api\V1\DispatchController;
+use App\Http\Controllers\Api\V1\MessageController;
 use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\PatientController;
+use App\Http\Controllers\Api\V1\PaymentController;
 use App\Http\Controllers\Api\V1\ProfessionalController;
 use App\Http\Controllers\Api\V1\ProfessionalProfileController;
-use App\Http\Controllers\Api\V1\PaymentController;
 use App\Http\Controllers\Api\V1\ServiceController;
-use App\Http\Controllers\Api\V1\MessageController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function () {
@@ -26,10 +26,28 @@ Route::prefix('v1')->group(function () {
     Route::get('/professionals/{id}', [ProfessionalController::class, 'show']);
 
     // ---------------------------------------------------------------
-    // Public: Authentication
+    // Public: Authentication & OTP Flows
     // ---------------------------------------------------------------
-    Route::post('/auth/register', [AuthController::class, 'register']);
-    Route::post('/auth/login', [AuthController::class, 'login']);
+    Route::prefix('auth')->group(function () {
+        Route::post('/register', [AuthController::class, 'register'])
+            ->middleware('throttle:otp-send');
+        Route::post('/login', [AuthController::class, 'login'])
+            ->middleware('throttle:login');
+
+        // New user email verification OTP
+        Route::post('/email/verify-otp', [AuthController::class, 'verifyEmailOtp'])
+            ->middleware('throttle:otp-verify');
+        Route::post('/email/resend-otp', [AuthController::class, 'resendVerificationOtp'])
+            ->middleware('throttle:otp-send');
+
+        // Forgot / Reset password OTP
+        Route::post('/forgot-password', [AuthController::class, 'forgotPassword'])
+            ->middleware('throttle:otp-send');
+        Route::post('/verify-reset-otp', [AuthController::class, 'verifyResetOtp'])
+            ->middleware('throttle:otp-verify');
+        Route::post('/reset-password', [AuthController::class, 'resetPassword'])
+            ->middleware('throttle:otp-verify');
+    });
 
     // ---------------------------------------------------------------
     // Public: Booking / 24-7 Dispatch request (with or without account)

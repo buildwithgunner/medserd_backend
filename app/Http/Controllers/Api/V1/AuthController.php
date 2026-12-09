@@ -6,22 +6,27 @@ use App\Http\Controllers\Controller;
 use App\Models\Admin;
 use App\Models\Professional;
 use App\Models\User;
+use App\Services\OtpService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rules\Password;
 
 class AuthController extends Controller
 {
+    public function __construct(private OtpService $otpService) {}
+
     /**
-     * Register a new user (patient or professional).
+     * Register a new user (patient or professional) and send email verification OTP.
      */
     public function register(Request $request): JsonResponse
     {
         $validator = Validator::make($request->all(), [
             'name' => 'required|string|max:255',
             'email' => 'required|string|email|max:255|unique:users',
-            'password' => 'required|string|min:8|confirmed',
+            'password' => ['required', 'string', 'min:8', 'confirmed'],
             'role' => 'nullable|in:patient,professional',
             'phone' => 'nullable|string|max:50',
             // optional professional fields
@@ -43,39 +48,120 @@ class AuthController extends Controller
             $role = 'patient'; // block public admin registration
         }
 
-        $user = User::create([
-            'name' => $request->name,
-            'email' => $request->email,
-            'password' => $request->password, // cast as hashed on User
-            'role' => $role,
-            'phone' => $request->phone,
+        $email = strtolower(trim($request->email));
+
+        $user = DB::transaction(function () use ($request, $role, $email) {
+            $user = User::create([
+                'name' => $request->name,
+                'email' => $email,
+                'password' => $request->password, // cast as hashed on User
+                'role' => $role,
+                'phone' => $request->phone,
+            ]);
+
+            if ($role === 'professional') {
+                Professional::create([
+                    'user_id' => $user->id,
+                    'name' => $request->name,
+                    'email' => $email,
+                    'phone' => $request->phone,
+                    'title' => $request->title,
+                    'specialization' => $request->specialization,
+                    'profession' => $request->profession,
+                    'license_number' => $request->license_number,
+                    'is_approved' => false,
+                    'is_available' => true,
+                ]);
+            }
+
+            return $user;
+        });
+
+        $this->otpService->send($user->email, OtpService::PURPOSE_VERIFICATION);
+        $user->load('professional');
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Registration successful. Please verify your email using the 6-digit OTP sent to your inbox.',
+            'requires_verification' => true,
+            'email' => $user->email,
+            'user' => $user,
+        ], 201);
+    }
+
+    /**
+     * Verify new user's email with 6-digit OTP and return Sanctum token.
+     */
+    public function verifyEmailOtp(Request $request): JsonResponse
+    {
+        $validator = Validator::make($request->all(), [
+            'email' => 'required|email',
+            'code' => 'required|digits:6',
         ]);
 
-        if ($role === 'professional') {
-            Professional::create([
-                'user_id' => $user->id,
-                'name' => $request->name,
-                'email' => $request->email,
-                'phone' => $request->phone,
-                'title' => $request->title,
-                'specialization' => $request->specialization,
-                'profession' => $request->profession,
-                'license_number' => $request->license_number,
-                'is_approved' => false,
-                'is_available' => true,
-            ]);
+        if ($validator->fails()) {
+            return response()->json([
+                'status' => 'error',
+                'errors' => $validator->errors(),
+            ], 422);
         }
 
+        $email = strtolower(trim($request->email));
+        $user = User::where('email', $email)->first();
+
+        if (! $user) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'No account found for this email.',
+            ], 404);
+        }
+
+        $this->otpService->verify($email, OtpService::PURPOSE_VERIFICATION, $request->code, consume: true);
+
+        if (! $user->hasVerifiedEmail()) {
+            $user->markEmailAsVerified();
+        }
+
+        $user->tokens()->delete();
         $token = $user->createToken('auth_token')->plainTextToken;
         $user->load('professional');
 
         return response()->json([
             'status' => 'success',
-            'message' => 'User registered successfully.',
+            'message' => 'Email verified successfully.',
             'access_token' => $token,
             'token_type' => 'Bearer',
             'user' => $user,
-        ], 201);
+        ]);
+    }
+
+    /**
+     * Resend email verification OTP.
+     */
+    public function resendVerificationOtp(Request $request): JsonResponse
+    {
+        $validator = Validator::make($request->all(), [
+            'email' => 'required|email',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'status' => 'error',
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        $email = strtolower(trim($request->email));
+        $user = User::where('email', $email)->first();
+
+        if ($user && ! $user->hasVerifiedEmail()) {
+            $this->otpService->send($email, OtpService::PURPOSE_VERIFICATION);
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'If an unverified account exists with that email, a verification code has been sent.',
+        ]);
     }
 
     /**
@@ -95,16 +181,25 @@ class AuthController extends Controller
             ], 422);
         }
 
-        $email = trim($request->email);
+        $email = strtolower(trim($request->email));
 
         // 1. users table (patient / professional / admin-on-users)
-        $user = User::where('email', $email)->first();
+        $user = User::whereRaw('LOWER(email) = ?', [$email])->first();
 
         if ($user && Hash::check($request->password, $user->password)) {
             if (isset($user->is_active) && ! $user->is_active) {
                 return response()->json([
                     'status' => 'error',
                     'message' => 'This account has been deactivated.',
+                ], 403);
+            }
+
+            if (! $user->hasVerifiedEmail()) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Please verify your email address before logging in.',
+                    'requires_verification' => true,
+                    'email' => $user->email,
                 ], 403);
             }
 
@@ -121,7 +216,7 @@ class AuthController extends Controller
 
         // 2. Optional separate admins table
         if (class_exists(Admin::class)) {
-            $admin = Admin::where('email', $email)->first();
+            $admin = Admin::whereRaw('LOWER(email) = ?', [$email])->first();
 
             if ($admin && Hash::check($request->password, $admin->password)) {
                 $token = $admin->createToken('auth_token')->plainTextToken;
@@ -142,6 +237,104 @@ class AuthController extends Controller
             'status' => 'error',
             'message' => 'Invalid email or password.',
         ], 401);
+    }
+
+    /**
+     * Send 6-digit password reset OTP.
+     */
+    public function forgotPassword(Request $request): JsonResponse
+    {
+        $validator = Validator::make($request->all(), [
+            'email' => 'required|email',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'status' => 'error',
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        $email = strtolower(trim($request->email));
+        $user = User::whereRaw('LOWER(email) = ?', [$email])->first();
+
+        if ($user) {
+            $this->otpService->send($email, OtpService::PURPOSE_PASSWORD_RESET);
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'If an account exists with that email, a password reset code has been sent.',
+        ]);
+    }
+
+    /**
+     * Verify password reset OTP before showing password reset form (optional UI step).
+     */
+    public function verifyResetOtp(Request $request): JsonResponse
+    {
+        $validator = Validator::make($request->all(), [
+            'email' => 'required|email',
+            'code' => 'required|digits:6',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'status' => 'error',
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        $email = strtolower(trim($request->email));
+        $this->otpService->verify($email, OtpService::PURPOSE_PASSWORD_RESET, $request->code, consume: false);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Reset code verified. You may now set a new password.',
+        ]);
+    }
+
+    /**
+     * Reset password using email + 6-digit OTP + new password.
+     */
+    public function resetPassword(Request $request): JsonResponse
+    {
+        $validator = Validator::make($request->all(), [
+            'email' => 'required|email',
+            'code' => 'required|digits:6',
+            'password' => ['required', 'string', Password::min(8), 'confirmed'],
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'status' => 'error',
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        $email = strtolower(trim($request->email));
+        $user = User::whereRaw('LOWER(email) = ?', [$email])->first();
+
+        if (! $user) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'No account found for this email.',
+            ], 404);
+        }
+
+        $this->otpService->verify($email, OtpService::PURPOSE_PASSWORD_RESET, $request->code, consume: true);
+
+        $user->forceFill([
+            'password' => $request->password, // cast as hashed on User
+        ])->save();
+
+        // Revoke active tokens so old sessions cannot continue
+        $user->tokens()->delete();
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Password reset successfully. You can now log in with your new password.',
+        ]);
     }
 
     public function logout(Request $request): JsonResponse
