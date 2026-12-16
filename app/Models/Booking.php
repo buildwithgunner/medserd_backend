@@ -18,14 +18,26 @@ class Booking extends Model
         'patient_email',
         'patient_phone',
         'address',
+        'latitude',
+        'longitude',
         'concern_description',
         'status',
+        'payment_reference',
+        'payment_status',
+        'amount_paid_kobo',
+        'paid_at',
         'notes',
         'professional_notes',
+        'service_amount',
+        'travel_fee',
+        'total_amount',
     ];
 
     protected $casts = [
         'scheduled_at' => 'datetime',
+        'paid_at' => 'datetime',
+        'latitude' => 'float',
+        'longitude' => 'float',
     ];
 
     public function user()
@@ -47,8 +59,9 @@ class Booking extends Model
     {
         return $this->hasOne(ConsultationRecord::class);
     }
+
     public function messages()
-{
-    return $this->hasMany(Message::class);
-}
+    {
+        return $this->hasMany(Message::class);
+    }
 }

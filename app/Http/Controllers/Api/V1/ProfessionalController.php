@@ -10,12 +10,13 @@ use Illuminate\Http\Request;
 class ProfessionalController extends Controller
 {
     /**
-     * Display a filtered list of approved professionals.
+     * Display a filtered list of accredited and approved professionals.
      */
     public function index(Request $request): JsonResponse
     {
         $query = Professional::query()
             ->where('is_approved', true)
+            ->where('verification_status', 'approved')
             ->with(['services', 'serviceAreas']);
 
         // Filter by specialization or name
@@ -59,12 +60,13 @@ class ProfessionalController extends Controller
     }
 
     /**
-     * Display the specified professional.
+     * Display the specified accredited professional.
      */
     public function show(int $id): JsonResponse
     {
         $professional = Professional::where('id', $id)
             ->where('is_approved', true)
+            ->where('verification_status', 'approved')
             ->with(['services', 'serviceAreas'])
             ->firstOrFail();
 

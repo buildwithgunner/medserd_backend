@@ -30,6 +30,8 @@ class DispatchController extends Controller
             'service_type' => 'nullable|string|max:150',
             'service_id'   => 'nullable|exists:services,id',
             'address'      => 'required|string|max:500',
+            'latitude'     => 'nullable|numeric|between:-90,90',
+            'longitude'    => 'nullable|numeric|between:-180,180',
             'urgency'      => 'nullable|in:immediate,scheduled',
             'notes'        => 'nullable|string|max:2000',
         ]);
@@ -94,6 +96,8 @@ class DispatchController extends Controller
                 'patient_email'       => $data['email'] ?? $user?->email,
                 'patient_phone'       => $data['phone'],
                 'address'             => "{$data['address']} ({$data['city']})",
+                'latitude'            => $data['latitude'] ?? null,
+                'longitude'           => $data['longitude'] ?? null,
                 'concern_description' => $data['notes'] ?: ('24/7 Dispatch Request: ' . ($data['service_type'] ?? $service?->name ?? 'General Consultation')),
                 'notes'               => "Ref: {$referenceCode} | Hub: {$data['city']} | Urgency: " . ($data['urgency'] ?? 'immediate'),
                 'status'              => 'pending',

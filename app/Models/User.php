@@ -19,6 +19,10 @@ class User extends Authenticatable
         'phone',
         'address',
         'is_active',
+        'latitude',
+        'longitude',
+        'is_online',
+        'location_updated_at',
     ];
 
     protected $hidden = [
@@ -30,6 +34,10 @@ class User extends Authenticatable
         'email_verified_at' => 'datetime',
         'password' => 'hashed',
         'is_active' => 'boolean',
+        'latitude' => 'float',
+        'longitude' => 'float',
+        'is_online' => 'boolean',
+        'location_updated_at' => 'datetime',
     ];
 
     public function professional()

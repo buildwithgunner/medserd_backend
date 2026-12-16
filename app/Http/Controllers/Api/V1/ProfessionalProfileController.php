@@ -5,8 +5,6 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\Notification;
 use App\Models\Professional;
-use App\Models\Service;
-use App\Models\ServiceArea;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
@@ -67,10 +65,23 @@ class ProfessionalProfileController extends Controller
             return response()->json(['status' => 'error', 'errors' => $validator->errors()], 422);
         }
 
+        $existing = Professional::where('user_id', $user->id)->first();
+        $isAccredited = $existing && $existing->verification_status === 'approved';
+
         $data = collect($validator->validated())
-            ->except(['service_ids', 'area_ids'])
-            ->merge(['user_id' => $user->id])
+            ->except(['service_ids', 'area_ids', 'verification_status', 'is_approved'])
+            ->merge([
+                'user_id'      => $user->id,
+                'is_available' => $isAccredited
+                    ? (bool) ($validator->validated()['is_available'] ?? false)
+                    : false,
+            ])
             ->toArray();
+
+        if (!$existing) {
+            $data['verification_status'] = 'incomplete';
+            $data['is_approved'] = false;
+        }
 
         $professional = Professional::updateOrCreate(
             ['user_id' => $user->id],
@@ -118,7 +129,7 @@ class ProfessionalProfileController extends Controller
     }
 
     /**
-     * Accept or reject a booking request.
+     * Accept or reject a booking request (requires approved KYC accreditation).
      */
     public function updateBookingStatus(Request $request, int $bookingId): JsonResponse
     {
@@ -128,8 +139,12 @@ class ProfessionalProfileController extends Controller
         }
 
         $professional = $user->professional;
-        if (!$professional || !$professional->is_approved) {
-            return response()->json(['message' => 'Your account is not approved.'], 403);
+        if (!$professional || !$professional->is_approved || $professional->verification_status !== 'approved') {
+            return response()->json([
+                'status'              => 'error',
+                'verification_status' => $professional->verification_status ?? 'incomplete',
+                'message'             => 'Your KYC accreditation must be approved before accepting or updating bookings.',
+            ], 403);
         }
 
         $validator = Validator::make($request->all(), [

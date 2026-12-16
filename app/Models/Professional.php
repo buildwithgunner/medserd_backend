@@ -17,15 +17,26 @@ class Professional extends Model
         'profession',
         'bio',
         'license_number',
+        'issuing_body',
+        'license_expiry_date',
+        'license_document_path',
+        'government_id_type',
+        'government_id_number',
+        'government_id_path',
+        'selfie_path',
         'phone',
         'email',
         'hourly_rate',
         'experience_years',
         'rating',
         'is_approved',
+        'verification_status',
         'is_available',
         'rejection_reason',
         'avatar_url',
+        'submitted_at',
+        'verified_at',
+        'verified_by',
     ];
 
     protected $casts = [
@@ -34,6 +45,9 @@ class Professional extends Model
         'experience_years' => 'integer',
         'is_approved' => 'boolean',
         'is_available' => 'boolean',
+        'license_expiry_date' => 'date',
+        'submitted_at' => 'datetime',
+        'verified_at' => 'datetime',
     ];
 
     public function user()

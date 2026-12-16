@@ -1,0 +1,102 @@
+<?php
+
+namespace App\Http\Controllers\Api\V1;
+
+use App\Http\Controllers\Controller;
+use App\Models\User;
+use Illuminate\Http\Request;
+
+class LocationController extends Controller
+{
+    public function updateLocation(Request $request)
+    {
+        $user = $request->user();
+
+        if (! $user->isProfessional()) {
+            return response()->json([
+                'message' => 'Only professionals can broadcast live location.',
+            ], 403);
+        }
+
+        $validated = $request->validate([
+            'latitude'  => ['required', 'numeric', 'between:-90,90'],
+            'longitude' => ['required', 'numeric', 'between:-180,180'],
+            'is_online' => ['sometimes', 'boolean'],
+        ]);
+
+        $user->update([
+            'latitude'            => $validated['latitude'],
+            'longitude'           => $validated['longitude'],
+            'is_online'           => $validated['is_online'] ?? true,
+            'location_updated_at' => now(),
+        ]);
+
+        return response()->json([
+            'message'             => 'Location synced',
+            'is_online'           => $user->is_online,
+            'location_updated_at' => $user->location_updated_at,
+        ]);
+    }
+
+    public function setOffline(Request $request)
+    {
+        $request->user()->update([
+            'is_online' => false,
+        ]);
+
+        return response()->json([
+            'message' => 'You are now offline',
+        ]);
+    }
+
+    public function nearbyProfessionals(Request $request)
+    {
+        $validated = $request->validate([
+            'lat'    => ['required', 'numeric', 'between:-90,90'],
+            'lng'    => ['required', 'numeric', 'between:-180,180'],
+            'radius' => ['sometimes', 'numeric', 'min:1', 'max:100'],
+        ]);
+
+        $lat = (float) $validated['lat'];
+        $lng = (float) $validated['lng'];
+        $radiusKm = (float) ($validated['radius'] ?? 20);
+
+        $professionals = User::query()
+            ->with('professional')
+            ->where('role', 'professional')
+            ->where('is_online', true)
+            ->whereNotNull('latitude')
+            ->whereNotNull('longitude')
+            ->where('location_updated_at', '>=', now()->subMinutes(10))
+            ->selectRaw(
+                "id, name, email, latitude, longitude, location_updated_at,
+                (6371 * acos(
+                    LEAST(1.0,
+                        cos(radians(?)) * cos(radians(latitude)) *
+                        cos(radians(longitude) - radians(?)) +
+                        sin(radians(?)) * sin(radians(latitude))
+                    )
+                )) AS distance_km",
+                [$lat, $lng, $lat]
+            )
+            ->having('distance_km', '<=', $radiusKm)
+            ->orderBy('distance_km')
+            ->limit(30)
+            ->get()
+            ->map(function ($pro) {
+                return [
+                    'id'          => $pro->id,
+                    'name'        => $pro->name,
+                    'specialty'   => $pro->professional?->specialty ?? 'Clinical Practitioner',
+                    'distance_km' => round($pro->distance_km, 1),
+                    'lat'         => round((float) $pro->latitude, 3),
+                    'lng'         => round((float) $pro->longitude, 3),
+                    'updated_at'  => $pro->location_updated_at,
+                ];
+            });
+
+        return response()->json([
+            'professionals' => $professionals,
+        ]);
+    }
+}

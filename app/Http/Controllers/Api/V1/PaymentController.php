@@ -11,9 +11,6 @@ use Illuminate\Support\Facades\Validator;
 
 class PaymentController extends Controller
 {
-    /**
-     * Initialize Paystack transaction for escrow payment.
-     */
     public function initializeEscrow(Request $request): JsonResponse
     {
         $validator = Validator::make($request->all(), [
@@ -27,31 +24,31 @@ class PaymentController extends Controller
             ], 422);
         }
 
+        $secretKey = config('services.paystack.secret_key');
+        if (! $secretKey) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Paystack secret key is not configured on the server.',
+            ], 500);
+        }
+
         $booking = Booking::with('service')->findOrFail($request->booking_id);
         $user = $request->user();
 
-        // Ensure authorization (only the booking owner or admin can pay)
         if ($user->role !== 'admin' && $booking->user_id !== $user->id) {
             return response()->json(['message' => 'Unauthorized'], 403);
         }
 
-        // Determine amount from the linked service base price or fallback
-        $amountInNaira = 15000; // Default fallback fee in Naira
-        if ($booking->service && isset($booking->service->base_price)) {
-            $amountInNaira = $booking->service->base_price;
-        }
+        $amountInNaira = $booking->service?->base_price ?? 15000;
+        $amountInKobo = (int) round(((float) $amountInNaira) * 100);
 
-        // Paystack expects amount in Kobo (Naira * 100)
-        $amountInKobo = intval($amountInNaira * 100);
+        $frontendUrl = rtrim((string) config('app.frontend_url', env('FRONTEND_URL', 'http://localhost:8081')), '/');
 
-        $secretKey = env('PAYSTACK_SECRET_KEY');
-
-        // Call Paystack Transaction Initialize API
         $response = Http::withToken($secretKey)
             ->post('https://api.paystack.co/transaction/initialize', [
-                'email' => $user->email,
+                'email' => $user->email ?: ($booking->patient_email ?? 'patient@medserd.com'),
                 'amount' => $amountInKobo,
-                'callback_url' => url('/api/v1/payment/callback'),
+                'callback_url' => $frontendUrl . '/',
                 'metadata' => [
                     'booking_id' => $booking->id,
                     'customer_name' => $user->name,
@@ -60,25 +57,35 @@ class PaymentController extends Controller
                             'display_name' => 'Service Booking ID',
                             'variable_name' => 'booking_id',
                             'value' => $booking->id,
-                        ]
-                    ]
+                        ],
+                    ],
                 ],
             ]);
 
         if ($response->successful()) {
             $responseData = $response->json();
+            $reference = $responseData['data']['reference'] ?? null;
+            $authorizationUrl = $responseData['data']['authorization_url'] ?? null;
 
-            // Optionally save the reference to the booking
+            if (! $authorizationUrl || ! $reference) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Paystack did not return a checkout URL.',
+                    'details' => $responseData,
+                ], 502);
+            }
+
             $booking->update([
-                'payment_reference' => $responseData['data']['reference'] ?? null,
+                'payment_reference' => $reference,
+                'payment_status' => $booking->payment_status === 'paid' ? 'paid' : 'pending',
             ]);
 
             return response()->json([
                 'status' => 'success',
                 'message' => 'Escrow payment initialized successfully',
                 'data' => [
-                    'authorization_url' => $responseData['data']['authorization_url'],
-                    'reference' => $responseData['data']['reference'],
+                    'authorization_url' => $authorizationUrl,
+                    'reference' => $reference,
                 ],
             ]);
         }
@@ -88,5 +95,110 @@ class PaymentController extends Controller
             'message' => 'Could not initialize Paystack payment gateway.',
             'details' => $response->json(),
         ], 422);
+    }
+
+    public function verify(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'reference' => ['required', 'string'],
+        ]);
+
+        $secretKey = config('services.paystack.secret_key');
+        if (! $secretKey) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Paystack secret key is not configured on the server.',
+            ], 500);
+        }
+
+        $response = Http::withToken($secretKey)
+            ->get('https://api.paystack.co/transaction/verify/' . urlencode($validated['reference']));
+
+        if (! $response->successful()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Unable to verify payment with Paystack.',
+            ], 502);
+        }
+
+        $payload = $response->json();
+        $data = $payload['data'] ?? null;
+
+        if (! ($payload['status'] ?? false) || ($data['status'] ?? '') !== 'success') {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Payment was not successful.',
+                'payment_status' => $data['status'] ?? 'failed',
+            ], 400);
+        }
+
+        $booking = Booking::where('payment_reference', $data['reference'])
+            ->orWhere('id', $data['metadata']['booking_id'] ?? null)
+            ->first();
+
+        if ($booking) {
+            $user = $request->user();
+            if ($user && $user->role !== 'admin' && $booking->user_id !== $user->id) {
+                return response()->json(['message' => 'Unauthorized'], 403);
+            }
+
+            $booking->update([
+                'payment_reference' => $data['reference'],
+                'payment_status' => 'paid',
+                'amount_paid_kobo' => isset($data['amount']) ? (int) $data['amount'] : null,
+                'paid_at' => now(),
+                'status' => $booking->status === 'pending' ? 'confirmed' : $booking->status,
+            ]);
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Payment verified',
+            'data' => [
+                'reference' => $data['reference'],
+                'amount' => $data['amount'],
+                'booking_id' => $booking?->id,
+                'payment_status' => 'paid',
+            ],
+        ]);
+    }
+
+    public function webhook(Request $request): JsonResponse
+    {
+        $secretKey = config('services.paystack.secret_key');
+        $signature = $request->header('x-paystack-signature');
+        $rawBody = $request->getContent();
+
+        if (! $signature || ! $secretKey) {
+            return response()->json(['message' => 'Invalid signature'], 401);
+        }
+
+        $computed = hash_hmac('sha512', $rawBody, $secretKey);
+
+        if (! hash_equals($computed, $signature)) {
+            return response()->json(['message' => 'Invalid webhook signature'], 401);
+        }
+
+        if ($request->input('event') === 'charge.success') {
+            $data = $request->input('data', []);
+            $reference = $data['reference'] ?? null;
+            $bookingId = $data['metadata']['booking_id'] ?? null;
+
+            $booking = Booking::when($reference, fn ($q) => $q->where('payment_reference', $reference))
+                ->when(! $reference && $bookingId, fn ($q) => $q->orWhere('id', $bookingId))
+                ->first();
+
+            if ($booking && $booking->payment_status !== 'paid') {
+                $booking->update([
+                    'payment_reference' => $reference ?: $booking->payment_reference,
+                    'payment_status' => 'paid',
+                    'amount_paid_kobo' => isset($data['amount']) ? (int) $data['amount'] : null,
+                    'paid_at' => now(),
+                    'status' => $booking->status === 'pending' ? 'confirmed' : $booking->status,
+                ]);
+            }
+        }
+
+        return response()->json(['status' => 'ok'], 200);
     }
 }

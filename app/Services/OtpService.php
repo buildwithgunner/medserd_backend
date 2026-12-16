@@ -3,89 +3,82 @@
 namespace App\Services;
 
 use App\Mail\OtpCodeMail;
-use App\Models\OtpCode;
+use App\Models\EmailOtp;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
 
 class OtpService
 {
-    public const PURPOSE_VERIFICATION = 'email_verification';
+    public const PURPOSE_VERIFICATION = 'verification';
     public const PURPOSE_PASSWORD_RESET = 'password_reset';
 
-    private const EXPIRY_MINUTES = 10;
-    private const RESEND_COOLDOWN_SECONDS = 60;
-    private const MAX_VERIFY_ATTEMPTS = 5;
+    private const TTL_MINUTES = 10;
+    private const MAX_ATTEMPTS = 5;
 
     public function send(string $email, string $purpose): void
     {
-        $email = strtolower(trim($email));
-        $cooldownKey = "otp-cooldown:{$purpose}:{$email}";
+        $normalizedEmail = strtolower(trim($email));
+        $code = (string) random_int(100000, 999999);
 
-        if (RateLimiter::tooManyAttempts($cooldownKey, 1)) {
-            $seconds = RateLimiter::availableIn($cooldownKey);
-            throw ValidationException::withMessages([
-                'email' => ["Please wait {$seconds} seconds before requesting another code."],
-            ]);
-        }
-
-        // Invalidate any previous unused codes for this email & purpose
-        OtpCode::where('email', $email)
+        // Invalidate previous unconsumed codes for this email & purpose
+        EmailOtp::where('email', $normalizedEmail)
             ->where('purpose', $purpose)
-            ->whereNull('used_at')
-            ->update(['used_at' => now()]);
+            ->whereNull('consumed_at')
+            ->delete();
 
-        $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
-
-        OtpCode::create([
-            'email' => $email,
+        EmailOtp::create([
+            'email' => $normalizedEmail,
             'purpose' => $purpose,
             'code_hash' => Hash::make($code),
-            'expires_at' => now()->addMinutes(self::EXPIRY_MINUTES),
+            'attempts' => 0,
+            'expires_at' => now()->addMinutes(self::TTL_MINUTES),
+            'consumed_at' => null,
         ]);
 
-        RateLimiter::hit($cooldownKey, self::RESEND_COOLDOWN_SECONDS);
-
-        Mail::to($email)->send(new OtpCodeMail($code, $purpose, self::EXPIRY_MINUTES));
+        Mail::to($normalizedEmail)->send(
+            new OtpCodeMail($code, $purpose, self::TTL_MINUTES)
+        );
     }
 
-    public function verify(string $email, string $purpose, string $code, bool $consume = true): bool
+    public function verify(string $email, string $purpose, string $code, bool $consume = true): void
     {
-        $email = strtolower(trim($email));
+        $normalizedEmail = strtolower(trim($email));
 
-        $record = OtpCode::where('email', $email)
+        $otp = EmailOtp::where('email', $normalizedEmail)
             ->where('purpose', $purpose)
-            ->whereNull('used_at')
-            ->latest()
+            ->whereNull('consumed_at')
+            ->latest('id')
             ->first();
 
-        if (! $record || $record->expires_at->isPast()) {
+        if (! $otp) {
             throw ValidationException::withMessages([
-                'code' => ['This verification code has expired or is invalid.'],
+                'code' => ['No active verification code found. Please request a new code.'],
             ]);
         }
 
-        if ($record->attempts >= self::MAX_VERIFY_ATTEMPTS) {
-            $record->update(['used_at' => now()]);
+        if ($otp->expires_at->isPast()) {
+            $otp->update(['consumed_at' => now()]);
+            throw ValidationException::withMessages([
+                'code' => ['This verification code has expired. Please request a new one.'],
+            ]);
+        }
+
+        if ($otp->attempts >= self::MAX_ATTEMPTS) {
             throw ValidationException::withMessages([
                 'code' => ['Too many invalid attempts. Please request a new code.'],
             ]);
         }
 
-        if (! Hash::check($code, $record->code_hash)) {
-            $record->increment('attempts');
-            $remaining = max(0, self::MAX_VERIFY_ATTEMPTS - $record->attempts);
-
+        if (! Hash::check($code, $otp->code_hash)) {
+            $otp->increment('attempts');
             throw ValidationException::withMessages([
-                'code' => ["Invalid verification code. {$remaining} attempts remaining."],
+                'code' => ['Invalid verification code. Please try again.'],
             ]);
         }
 
         if ($consume) {
-            $record->update(['used_at' => now()]);
+            $otp->update(['consumed_at' => now()]);
         }
-
-        return true;
     }
 }

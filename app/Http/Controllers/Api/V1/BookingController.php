@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Models\Booking;
-use App\Models\Professional;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
@@ -50,6 +49,8 @@ class BookingController extends Controller
             'patient_email' => 'nullable|email|max:255',
             'patient_phone' => 'required|string|max:50',
             'address' => 'required|string|max:500',
+            'latitude' => 'nullable|numeric|between:-90,90',
+            'longitude' => 'nullable|numeric|between:-180,180',
             'concern_description' => 'required|string|max:2000',
             'notes' => 'nullable|string|max:1000',
         ]);
