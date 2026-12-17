@@ -117,6 +117,7 @@ Route::prefix('v1')->group(function () {
 
             Route::get('/bookings', [ProfessionalProfileController::class, 'bookings']);
             Route::patch('/bookings/{id}/status', [ProfessionalProfileController::class, 'updateBookingStatus'])->whereNumber('id');
+            Route::post('/bookings/{id}/arrive', [ProfessionalProfileController::class, 'confirmArrival'])->whereNumber('id');
             Route::post('/location', [LocationController::class, 'updateLocation']);
             Route::post('/offline', [LocationController::class, 'setOffline']);
         });

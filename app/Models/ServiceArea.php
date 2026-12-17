@@ -13,10 +13,18 @@ class ServiceArea extends Model
         'name',
         'postal_code',
         'region',
+        'city',
+        'state',
+        'latitude',
+        'longitude',
+        'radius_km',
         'is_active',
     ];
 
     protected $casts = [
+        'latitude' => 'float',
+        'longitude' => 'float',
+        'radius_km' => 'float',
         'is_active' => 'boolean',
     ];
 

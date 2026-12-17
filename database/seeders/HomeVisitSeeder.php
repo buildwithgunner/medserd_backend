@@ -66,11 +66,11 @@ class HomeVisitSeeder extends Seeder
 
         // 2. Service Areas
         $areasData = [
-            ['name' => 'Central City & Downtown', 'postal_code' => 'CC-1001', 'region' => 'Central'],
-            ['name' => 'North Suburbs', 'postal_code' => 'NS-2002', 'region' => 'North'],
-            ['name' => 'West Hills', 'postal_code' => 'WH-3003', 'region' => 'West'],
-            ['name' => 'South Metro', 'postal_code' => 'SM-4004', 'region' => 'South'],
-            ['name' => 'East Valley', 'postal_code' => 'EV-5005', 'region' => 'East'],
+            ['name' => 'Central City & Downtown', 'postal_code' => 'CC-1001', 'region' => 'Central', 'city' => 'Abuja', 'state' => 'FCT', 'latitude' => 9.0765, 'longitude' => 7.3986, 'radius_km' => 8],
+            ['name' => 'North Suburbs', 'postal_code' => 'NS-2002', 'region' => 'North', 'city' => 'Abuja', 'state' => 'FCT', 'latitude' => 9.1150, 'longitude' => 7.4100, 'radius_km' => 10],
+            ['name' => 'West Hills', 'postal_code' => 'WH-3003', 'region' => 'West', 'city' => 'Abuja', 'state' => 'FCT', 'latitude' => 9.0550, 'longitude' => 7.3550, 'radius_km' => 10],
+            ['name' => 'South Metro', 'postal_code' => 'SM-4004', 'region' => 'South', 'city' => 'Abuja', 'state' => 'FCT', 'latitude' => 9.0150, 'longitude' => 7.4200, 'radius_km' => 10],
+            ['name' => 'East Valley', 'postal_code' => 'EV-5005', 'region' => 'East', 'city' => 'Abuja', 'state' => 'FCT', 'latitude' => 9.0600, 'longitude' => 7.4850, 'radius_km' => 10],
         ];
 
         $areaModels = [];
@@ -96,6 +96,7 @@ class HomeVisitSeeder extends Seeder
                 'experience_years' => 12,
                 'rating' => 4.95,
                 'is_approved' => true,
+                'verification_status' => 'approved',
                 'is_available' => true,
                 'services' => ['General consultation', 'Elderly Companion & Care'],
                 'areas' => ['Central City & Downtown', 'West Hills'],
@@ -113,6 +114,7 @@ class HomeVisitSeeder extends Seeder
                 'experience_years' => 9,
                 'rating' => 4.90,
                 'is_approved' => true,
+                'verification_status' => 'approved',
                 'is_available' => true,
                 'services' => ['Nursing care', 'Laboratory services'],
                 'areas' => ['Central City & Downtown', 'North Suburbs', 'South Metro'],
@@ -130,6 +132,7 @@ class HomeVisitSeeder extends Seeder
                 'experience_years' => 8,
                 'rating' => 4.98,
                 'is_approved' => true,
+                'verification_status' => 'approved',
                 'is_available' => true,
                 'services' => ['Physiotherapy'],
                 'areas' => ['West Hills', 'East Valley', 'Central City & Downtown'],
@@ -147,6 +150,7 @@ class HomeVisitSeeder extends Seeder
                 'experience_years' => 14,
                 'rating' => 4.97,
                 'is_approved' => true,
+                'verification_status' => 'approved',
                 'is_available' => true,
                 'services' => ['Pediatric Home Care', 'General consultation'],
                 'areas' => ['North Suburbs', 'South Metro', 'East Valley'],

@@ -74,4 +74,22 @@ class Professional extends Model
     {
         return $this->hasMany(ConsultationRecord::class);
     }
+
+    public function scopeApproved($query)
+    {
+        return $query->where('is_approved', true)
+            ->where(function ($q) {
+                $q->whereNull('verification_status')
+                  ->orWhereNotIn('verification_status', ['rejected', 'pending_review', 'suspended']);
+            });
+    }
+
+    public function isAccredited(): bool
+    {
+        if (! $this->is_approved) {
+            return false;
+        }
+
+        return ! in_array($this->verification_status, ['rejected', 'pending_review', 'suspended'], true);
+    }
 }

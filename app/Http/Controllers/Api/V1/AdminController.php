@@ -83,7 +83,12 @@ class AdminController extends Controller
         if ($err = $this->requireAdmin($request)) return $err;
 
         $professional = Professional::findOrFail($id);
-        $professional->update(['is_approved' => true, 'rejection_reason' => null]);
+        $professional->update([
+            'is_approved'         => true,
+            'verification_status' => 'approved',
+            'verified_at'         => now(),
+            'rejection_reason'    => null,
+        ]);
 
         if ($professional->user_id) {
             Notification::create([

@@ -139,7 +139,7 @@ class ProfessionalProfileController extends Controller
         }
 
         $professional = $user->professional;
-        if (!$professional || !$professional->is_approved || $professional->verification_status !== 'approved') {
+        if (!$professional || !$professional->isAccredited()) {
             return response()->json([
                 'status'              => 'error',
                 'verification_status' => $professional->verification_status ?? 'incomplete',
@@ -193,5 +193,50 @@ class ProfessionalProfileController extends Controller
         }
 
         return response()->json(['status' => 'success', 'data' => $booking->load(['user', 'service'])]);
+    }
+
+    /**
+     * Notify patient that the clinician has arrived at the door.
+     */
+    public function confirmArrival(Request $request, int $bookingId): JsonResponse
+    {
+        $user = $request->user();
+        if ($user->role !== 'professional') {
+            return response()->json(['message' => 'Unauthorized'], 403);
+        }
+
+        $professional = $user->professional;
+        if (!$professional || !$professional->isAccredited()) {
+            return response()->json(['message' => 'Accreditation required.'], 403);
+        }
+
+        $booking = \App\Models\Booking::where('professional_id', $professional->id)->findOrFail($bookingId);
+
+        if ($booking->status !== 'confirmed') {
+            return response()->json([
+                'status'  => 'error',
+                'message' => 'Arrival can only be confirmed for an accepted (confirmed) visit.',
+            ], 422);
+        }
+
+        $stamp = now()->format('M d, H:i');
+        $note = trim(($booking->professional_notes ? $booking->professional_notes . "\n" : '') . "Clinician arrived at door ({$stamp}).");
+        $booking->update(['professional_notes' => $note]);
+
+        if ($booking->user_id) {
+            Notification::create([
+                'user_id' => $booking->user_id,
+                'type'    => 'clinician_arrived',
+                'title'   => 'Clinician Has Arrived',
+                'body'    => "{$professional->name} has arrived at your location for Booking #{$booking->id}.",
+                'data'    => ['booking_id' => $booking->id],
+            ]);
+        }
+
+        return response()->json([
+            'status'  => 'success',
+            'message' => 'Arrival confirmed and patient notified.',
+            'data'    => $booking->fresh()->load(['user', 'service']),
+        ]);
     }
 }
