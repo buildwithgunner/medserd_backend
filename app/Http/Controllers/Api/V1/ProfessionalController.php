@@ -17,7 +17,7 @@ class ProfessionalController extends Controller
         $query = Professional::query()
             ->where('is_approved', true)
             ->where('verification_status', 'approved')
-            ->with(['services', 'serviceAreas']);
+            ->with(['services', 'serviceAreas', 'user:id,latitude,longitude,is_online']);
 
         // Filter by specialization or name
         if ($search = $request->query('specialization')) {
@@ -67,7 +67,7 @@ class ProfessionalController extends Controller
         $professional = Professional::where('id', $id)
             ->where('is_approved', true)
             ->where('verification_status', 'approved')
-            ->with(['services', 'serviceAreas'])
+            ->with(['services', 'serviceAreas', 'user:id,latitude,longitude,is_online'])
             ->firstOrFail();
 
         return response()->json([

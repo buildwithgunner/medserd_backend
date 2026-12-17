@@ -21,7 +21,7 @@ class ProfessionalProfileController extends Controller
             return response()->json(['message' => 'Unauthorized'], 403);
         }
 
-        $professional = $user->professional()->with(['services', 'serviceAreas', 'bookings'])->first();
+        $professional = $user->professional()->with(['services', 'serviceAreas', 'bookings', 'user:id,latitude,longitude,is_online'])->first();
         if (!$professional) {
             return response()->json([
                 'status'  => 'success',
