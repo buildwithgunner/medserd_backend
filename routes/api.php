@@ -14,7 +14,7 @@ use App\Http\Controllers\Api\V1\ProfessionalController;
 use App\Http\Controllers\Api\V1\ProfessionalKycController;
 use App\Http\Controllers\Api\V1\ProfessionalProfileController;
 use App\Http\Controllers\Api\V1\ServiceController;
-// use App\Http\Controllers\Api\V1\SocialAuthController;
+use App\Http\Controllers\Api\V1\SocialAuthController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function () {
@@ -53,10 +53,10 @@ Route::prefix('v1')->group(function () {
             ->middleware('throttle:otp-verify');
 
         // Social OAuth (uncomment once SocialAuthController exists)
-        // Route::get('/{provider}/redirect', [SocialAuthController::class, 'redirect'])
-        //     ->whereIn('provider', ['google', 'apple']);
-        // Route::match(['get', 'post'], '/{provider}/callback', [SocialAuthController::class, 'callback'])
-        //     ->whereIn('provider', ['google', 'apple']);
+         Route::get('/{provider}/redirect', [SocialAuthController::class, 'redirect'])
+            ->whereIn('provider', ['google', 'apple']);
+         Route::match(['get', 'post'], '/{provider}/callback', [SocialAuthController::class, 'callback'])
+            ->whereIn('provider', ['google', 'apple']);
     });
 
     // ---------------------------------------------------------------
