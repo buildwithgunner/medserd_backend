@@ -364,4 +364,39 @@ class BookingDiscoveryFlowTest extends TestCase
             ->assertJsonFragment(['id' => $physio->id, 'name' => 'Chidi Nwosu'])
             ->assertJsonMissing(['id' => $midwife->id]);
     }
+
+    public function test_lean_booking_creation_without_upfront_symptoms_or_phone(): void
+    {
+        $patient = User::factory()->create([
+            'password' => 'Password123!',
+            'role' => 'patient',
+            'phone' => '08055554444',
+        ]);
+
+        $pro = Professional::create([
+            'name' => 'Ibrahim Musa',
+            'profession' => 'Nurse',
+            'specialization' => 'Home Nursing',
+            'is_approved' => true,
+            'verification_status' => 'approved',
+            'is_available' => true,
+        ]);
+
+        Sanctum::actingAs($patient);
+
+        $response = $this->postJson('/api/v1/bookings', [
+            'professional_id' => $pro->id,
+            'scheduled_at' => now()->addMinutes(30)->toIso8601String(),
+            'patient_name' => $patient->name,
+            'address' => '10 Independence Way, Abuja',
+            'latitude' => 9.0765,
+            'longitude' => 7.3986,
+        ]);
+
+        $response->assertStatus(201)
+            ->assertJsonPath('status', 'success')
+            ->assertJsonPath('data.professional_id', $pro->id)
+            ->assertJsonPath('data.patient_phone', '08055554444')
+            ->assertJsonPath('data.status', 'pending');
+    }
 }
