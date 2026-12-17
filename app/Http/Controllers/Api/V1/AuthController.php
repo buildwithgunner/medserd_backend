@@ -24,22 +24,26 @@ class AuthController extends Controller
     public function register(Request $request): JsonResponse
     {
         $validator = Validator::make($request->all(), [
-            'name' => 'required|string|max:255',
-            'email' => 'required|string|email|max:255|unique:users',
-            'password' => ['required', 'string', 'min:8', 'confirmed'],
-            'role' => 'nullable|in:patient,professional',
-            'phone' => 'nullable|string|max:50',
+            'name'             => 'required|string|max:255',
+            'email'            => 'required|string|email|max:255|unique:users',
+            'password'         => ['required', 'string', 'min:8', 'confirmed'],
+            'role'             => 'nullable|in:patient,professional',
+            'phone'            => 'nullable|string|max:50',
             // optional professional fields
-            'specialization' => 'nullable|string|max:255',
-            'license_number' => 'nullable|string|max:255',
-            'title' => 'nullable|string|max:255',
-            'profession' => 'nullable|string|max:255',
+            'specialization'   => 'nullable|string|max:255',
+            'license_number'   => 'nullable|string|max:255',
+            'title'            => 'nullable|string|max:255',
+            'profession'       => 'nullable|string|max:255',
+            'experience_years' => 'nullable|integer|min:0|max:70',
+            'hourly_rate'      => 'nullable|numeric|min:0',
+            'bio'              => 'nullable|string|max:3000',
         ]);
 
         if ($validator->fails()) {
             return response()->json([
-                'status' => 'error',
-                'errors' => $validator->errors(),
+                'status'  => 'error',
+                'message' => $validator->errors()->first(),
+                'errors'  => $validator->errors(),
             ], 422);
         }
 
@@ -49,43 +53,65 @@ class AuthController extends Controller
         }
 
         $email = strtolower(trim($request->email));
+        $profession = $request->filled('profession') ? trim((string) $request->profession) : null;
+        $specialization = $request->filled('specialization')
+            ? trim((string) $request->specialization)
+            : ($profession ?: 'General Healthcare');
 
-        $user = DB::transaction(function () use ($request, $role, $email) {
-            $user = User::create([
-                'name' => $request->name,
+        try {
+            $user = DB::transaction(function () use ($request, $role, $email, $profession, $specialization) {
+                $user = User::create([
+                    'name'     => trim((string) $request->name),
+                    'email'    => $email,
+                    'password' => $request->password, // cast as hashed on User
+                    'role'     => $role,
+                    'phone'    => $request->filled('phone') ? trim((string) $request->phone) : null,
+                ]);
+
+                if ($role === 'professional') {
+                    Professional::create([
+                        'user_id'             => $user->id,
+                        'name'                => trim((string) $request->name),
+                        'email'               => $email,
+                        'phone'               => $request->filled('phone') ? trim((string) $request->phone) : null,
+                        'title'               => $request->filled('title') ? trim((string) $request->title) : null,
+                        'specialization'      => $specialization,
+                        'profession'          => $profession,
+                        'license_number'      => $request->filled('license_number') ? trim((string) $request->license_number) : null,
+                        'experience_years'    => $request->filled('experience_years') ? (int) $request->experience_years : 1,
+                        'hourly_rate'         => $request->filled('hourly_rate') ? $request->hourly_rate : null,
+                        'bio'                 => $request->filled('bio') ? trim((string) $request->bio) : null,
+                        'is_approved'         => false,
+                        'verification_status' => 'incomplete',
+                        'is_available'        => true,
+                    ]);
+                }
+
+                $this->otpService->send($user->email, OtpService::PURPOSE_VERIFICATION);
+
+                return $user;
+            });
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('Registration failed', [
                 'email' => $email,
-                'password' => $request->password, // cast as hashed on User
-                'role' => $role,
-                'phone' => $request->phone,
+                'role'  => $role,
+                'error' => $e->getMessage(),
             ]);
 
-            if ($role === 'professional') {
-                Professional::create([
-                    'user_id' => $user->id,
-                    'name' => $request->name,
-                    'email' => $email,
-                    'phone' => $request->phone,
-                    'title' => $request->title,
-                    'specialization' => $request->specialization,
-                    'profession' => $request->profession,
-                    'license_number' => $request->license_number,
-                    'is_approved' => false,
-                    'is_available' => true,
-                ]);
-            }
+            return response()->json([
+                'status'  => 'error',
+                'message' => 'Unable to complete registration or send verification email right now. Please try again shortly.',
+            ], 500);
+        }
 
-            return $user;
-        });
-
-        $this->otpService->send($user->email, OtpService::PURPOSE_VERIFICATION);
         $user->load('professional');
 
         return response()->json([
-            'status' => 'success',
-            'message' => 'Registration successful. Please verify your email using the 6-digit OTP sent to your inbox.',
+            'status'                => 'success',
+            'message'               => 'Registration successful. Please verify your email using the 6-digit OTP sent to your inbox.',
             'requires_verification' => true,
-            'email' => $user->email,
-            'user' => $user,
+            'email'                 => $user->email,
+            'user'                  => $user,
         ], 201);
     }
 

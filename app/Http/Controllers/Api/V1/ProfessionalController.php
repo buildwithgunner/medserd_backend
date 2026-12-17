@@ -19,21 +19,25 @@ class ProfessionalController extends Controller
             ->approved()
             ->with(['services', 'serviceAreas', 'user:id,latitude,longitude,is_online']);
 
-        // Search by name, specialization, profession, service, or area
+        // Search by name, specialization, profession, service, area, or predictive symptom/keyword synonyms
         $search = trim((string) ($request->query('search') ?? $request->query('q') ?? $request->query('specialization') ?? ''));
         if ($search !== '') {
-            $query->where(function ($q) use ($search) {
-                $q->where('name', 'like', "%{$search}%")
-                  ->orWhere('specialization', 'like', "%{$search}%")
-                  ->orWhere('profession', 'like', "%{$search}%")
-                  ->orWhere('bio', 'like', "%{$search}%")
-                  ->orWhereHas('services', function ($sq) use ($search) {
-                      $sq->where('name', 'like', "%{$search}%");
-                  })
-                  ->orWhereHas('serviceAreas', function ($aq) use ($search) {
-                      $aq->where('name', 'like', "%{$search}%")
-                         ->orWhere('city', 'like', "%{$search}%");
-                  });
+            $terms = $this->expandSearchTerms($search);
+            $query->where(function ($q) use ($terms) {
+                foreach ($terms as $term) {
+                    $q->orWhere('name', 'like', "%{$term}%")
+                      ->orWhere('title', 'like', "%{$term}%")
+                      ->orWhere('specialization', 'like', "%{$term}%")
+                      ->orWhere('profession', 'like', "%{$term}%")
+                      ->orWhere('bio', 'like', "%{$term}%")
+                      ->orWhereHas('services', function ($sq) use ($term) {
+                          $sq->where('name', 'like', "%{$term}%");
+                      })
+                      ->orWhereHas('serviceAreas', function ($aq) use ($term) {
+                          $aq->where('name', 'like', "%{$term}%")
+                             ->orWhere('city', 'like', "%{$term}%");
+                      });
+                }
             });
         }
 
@@ -144,5 +148,53 @@ class ProfessionalController extends Controller
         $c = 2 * atan2(sqrt($a), sqrt(1 - $a));
 
         return round($earthRadius * $c, 1);
+    }
+
+    /**
+     * Expand user search keywords/symptoms into related healthcare profession terms.
+     */
+    private function expandSearchTerms(string $search): array
+    {
+        $needle = strtolower(trim($search));
+        $terms = [$search];
+
+        $synonymMap = [
+            'General Practitioner' => ['gp', 'doctor', 'physician', 'fever', 'malaria', 'flu', 'cough', 'checkup', 'family medicine'],
+            'Nurse' => ['nursing', 'rn', 'wound', 'dressing', 'injection', 'iv', 'drip', 'vitals', 'catheter', 'post-op'],
+            'Midwife' => ['birth', 'maternity', 'pregnancy', 'antenatal', 'postnatal', 'delivery', 'labor', 'newborn'],
+            'Pharmacist' => ['pharmacy', 'medication', 'drug', 'prescription', 'medicine', 'dosage'],
+            'Physiotherapist' => ['physio', 'rehab', 'rehabilitation', 'back pain', 'neck pain', 'joint', 'stroke', 'mobility'],
+            'Dentist' => ['dental', 'tooth', 'teeth', 'toothache', 'gum'],
+            'Optometrist' => ['eye', 'vision', 'glasses', 'sight', 'optometry'],
+            'Medical Lab Scientist' => ['lab', 'laboratory', 'blood test', 'sample', 'urinalysis', 'cbc', 'genotype'],
+            'Radiographer' => ['xray', 'x-ray', 'scan', 'ultrasound', 'imaging'],
+            'Nutritionist' => ['diet', 'dietitian', 'nutrition', 'meal plan', 'weight'],
+            'Occupational Therapist' => ['occupational', 'daily living', 'motor skills', 'hand therapy'],
+            'Speech Therapist' => ['speech', 'stutter', 'swallowing', 'language', 'aphasia'],
+            'Psychologist' => ['mental', 'therapy', 'counseling', 'anxiety', 'depression', 'stress', 'therapist'],
+            'Community Health' => ['chew', 'immunization', 'primary care', 'vaccine', 'outreach'],
+            'Paramedic' => ['emt', 'emergency', 'ambulance', 'first aid', 'urgent'],
+            'Caregiver' => ['home health', 'elderly', 'aged', 'senior care', 'bedridden'],
+            'Pediatrician' => ['child', 'baby', 'infant', 'pediatric', 'kid', 'toddler'],
+            'Cardiologist' => ['heart', 'cardiac', 'chest pain', 'hypertension', 'bp'],
+            'Dermatologist' => ['skin', 'rash', 'eczema', 'acne', 'itch'],
+            'Orthopedic' => ['bone', 'fracture', 'knee', 'spine', 'sprain'],
+            'Gynecologist' => ['obgyn', 'obstetrician', 'gynecology', 'pelvic', 'pregnancy', 'maternity'],
+        ];
+
+        foreach ($synonymMap as $profession => $keywords) {
+            if (str_contains(strtolower($profession), $needle)) {
+                $terms[] = $profession;
+                continue;
+            }
+            foreach ($keywords as $kw) {
+                if (str_contains($kw, $needle) || str_contains($needle, $kw)) {
+                    $terms[] = $profession;
+                    break;
+                }
+            }
+        }
+
+        return array_values(array_unique(array_filter($terms)));
     }
 }

@@ -60,17 +60,18 @@ class DispatchController extends Controller
             }
 
             // 1. Prefer an approved & available professional in the requested city/area
-            $matchedProfessional = Professional::where('is_approved', true)
+            $matchedProfessional = Professional::approved()
                 ->where('is_available', true)
                 ->whereHas('serviceAreas', function ($q) use ($data) {
-                    $q->where('name', 'like', "%{$data['city']}%");
+                    $q->where('name', 'like', "%{$data['city']}%")
+                      ->orWhere('city', 'like', "%{$data['city']}%");
                 })
                 ->orderBy('rating', 'desc')
                 ->first();
 
-            // 2. Fallback to any approved professional
+            // 2. Open/global fallback to any approved professional
             if (!$matchedProfessional) {
-                $matchedProfessional = Professional::where('is_approved', true)
+                $matchedProfessional = Professional::approved()
                     ->orderBy('rating', 'desc')
                     ->first();
             }
@@ -98,7 +99,7 @@ class DispatchController extends Controller
                 'address'             => "{$data['address']} ({$data['city']})",
                 'latitude'            => $data['latitude'] ?? null,
                 'longitude'           => $data['longitude'] ?? null,
-                'concern_description' => $data['notes'] ?: ('24/7 Dispatch Request: ' . ($data['service_type'] ?? $service?->name ?? 'General Consultation')),
+                'concern_description' => ($data['notes'] ?? null) ?: ('24/7 Dispatch Request: ' . ($data['service_type'] ?? $service?->name ?? 'General Consultation')),
                 'notes'               => "Ref: {$referenceCode} | Hub: {$data['city']} | Urgency: " . ($data['urgency'] ?? 'immediate'),
                 'status'              => 'pending',
             ]);

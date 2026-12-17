@@ -8,6 +8,7 @@ use App\Models\Service;
 use App\Models\ServiceArea;
 use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\Mail;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -193,5 +194,174 @@ class BookingDiscoveryFlowTest extends TestCase
         Sanctum::actingAs($approvedUser);
         $this->postJson("/api/v1/professional/bookings/{$pendingBooking->id}/arrive")
             ->assertStatus(422);
+    }
+
+    public function test_open_coverage_allows_dispatch_outside_defined_zones(): void
+    {
+        $approvedPro = Professional::create([
+            'name' => 'Dr. Open Coverage',
+            'specialization' => 'General Medicine',
+            'is_approved' => true,
+            'verification_status' => 'approved',
+            'is_available' => true,
+            'rating' => 4.8,
+        ]);
+
+        $response = $this->postJson('/api/v1/dispatch', [
+            'patient_name' => 'Keffi Patient',
+            'phone' => '08099998888',
+            'city' => 'Keffi, Nasarawa',
+            'address' => 'Angwan Lambu, Keffi',
+            'latitude' => 8.8471,
+            'longitude' => 7.8776,
+            'urgency' => 'immediate',
+        ]);
+
+        $response->assertStatus(201)
+            ->assertJsonPath('status', 'success');
+
+        $this->assertNotNull($response->json('data.booking.professional_id'));
+        $this->assertStringContainsString('Keffi', (string) $response->json('data.booking.address'));
+    }
+
+    public function test_admin_can_fetch_kyc_queue_professionals_and_bookings(): void
+    {
+        $admin = User::factory()->create([
+            'password' => 'Password123!',
+            'role' => 'admin',
+        ]);
+
+        $pendingPro = Professional::create([
+            'name' => 'Dr. Pending KYC',
+            'specialization' => 'Pediatrics',
+            'is_approved' => false,
+            'verification_status' => 'pending_review',
+            'is_available' => true,
+            'submitted_at' => now(),
+        ]);
+
+        $approvedPro = Professional::create([
+            'name' => 'Dr. Accredited Map',
+            'specialization' => 'Family Medicine',
+            'is_approved' => true,
+            'verification_status' => 'approved',
+            'is_available' => true,
+        ]);
+
+        $booking = Booking::create([
+            'professional_id' => $approvedPro->id,
+            'scheduled_at' => now()->addDay(),
+            'patient_name' => 'Map Patient',
+            'patient_phone' => '08011112222',
+            'address' => 'Keffi Road, Nasarawa',
+            'latitude' => 8.8500,
+            'longitude' => 7.8800,
+            'concern_description' => 'Home visit checkup',
+            'status' => 'pending',
+        ]);
+
+        Sanctum::actingAs($admin);
+
+        $this->getJson('/api/v1/admin/kyc/queue?status=pending_review')
+            ->assertOk()
+            ->assertJsonPath('status', 'success')
+            ->assertJsonFragment(['id' => $pendingPro->id, 'name' => 'Dr. Pending KYC']);
+
+        $this->getJson('/api/v1/admin/professionals')
+            ->assertOk()
+            ->assertJsonPath('status', 'success')
+            ->assertJsonFragment(['id' => $approvedPro->id, 'name' => 'Dr. Accredited Map']);
+
+        $this->getJson('/api/v1/admin/bookings')
+            ->assertOk()
+            ->assertJsonPath('status', 'success')
+            ->assertJsonFragment(['id' => $booking->id, 'patient_name' => 'Map Patient']);
+    }
+
+    public function test_email_signup_works_for_patient_and_non_doctor_professional_without_dr_prefix(): void
+    {
+        Mail::fake();
+
+        $patientEmail = 'patient.' . uniqid() . '@example.com';
+        $this->postJson('/api/v1/auth/register', [
+            'name' => 'Tunde Bakare',
+            'email' => $patientEmail,
+            'password' => 'Password123!',
+            'password_confirmation' => 'Password123!',
+            'role' => 'patient',
+        ])->assertStatus(201)
+          ->assertJsonPath('status', 'success')
+          ->assertJsonPath('requires_verification', true)
+          ->assertJsonPath('user.role', 'patient');
+
+        $proEmail = 'midwife.' . uniqid() . '@example.com';
+        $proRes = $this->postJson('/api/v1/auth/register', [
+            'name' => 'Amara Okafor',
+            'email' => $proEmail,
+            'password' => 'Password123!',
+            'password_confirmation' => 'Password123!',
+            'role' => 'professional',
+            'profession' => 'Midwife',
+            'license_number' => 'NMCN-99881',
+        ]);
+
+        $proRes->assertStatus(201)
+            ->assertJsonPath('status', 'success')
+            ->assertJsonPath('user.name', 'Amara Okafor')
+            ->assertJsonPath('user.professional.name', 'Amara Okafor')
+            ->assertJsonPath('user.professional.profession', 'Midwife')
+            ->assertJsonPath('user.professional.specialization', 'Midwife')
+            ->assertJsonPath('user.professional.title', null);
+
+        $this->assertStringNotContainsString('Dr.', (string) $proRes->json('user.professional.name'));
+    }
+
+    public function test_predictive_profession_and_proximity_search_matches_symptoms_and_keywords(): void
+    {
+        $midwifeUser = User::factory()->create([
+            'password' => 'Password123!',
+            'role' => 'professional',
+            'latitude' => 9.0780,
+            'longitude' => 7.4000,
+        ]);
+
+        $midwife = Professional::create([
+            'user_id' => $midwifeUser->id,
+            'name' => 'Ngozi Eze',
+            'profession' => 'Midwife',
+            'specialization' => 'Maternal & Newborn Care',
+            'is_approved' => true,
+            'verification_status' => 'approved',
+            'is_available' => true,
+        ]);
+
+        $physioUser = User::factory()->create([
+            'password' => 'Password123!',
+            'role' => 'professional',
+            'latitude' => 9.0900,
+            'longitude' => 7.4200,
+        ]);
+
+        $physio = Professional::create([
+            'user_id' => $physioUser->id,
+            'name' => 'Chidi Nwosu',
+            'profession' => 'Physiotherapist',
+            'specialization' => 'Musculoskeletal Rehab',
+            'is_approved' => true,
+            'verification_status' => 'approved',
+            'is_available' => true,
+        ]);
+
+        // Symptom/keyword "birth" matches Midwife
+        $this->getJson('/api/v1/professionals?search=birth&lat=9.0765&lng=7.3986')
+            ->assertOk()
+            ->assertJsonFragment(['id' => $midwife->id, 'name' => 'Ngozi Eze'])
+            ->assertJsonMissing(['id' => $physio->id]);
+
+        // Symptom/keyword "back pain" matches Physiotherapist
+        $this->getJson('/api/v1/professionals?search=back%20pain&lat=9.0765&lng=7.3986')
+            ->assertOk()
+            ->assertJsonFragment(['id' => $physio->id, 'name' => 'Chidi Nwosu'])
+            ->assertJsonMissing(['id' => $midwife->id]);
     }
 }
