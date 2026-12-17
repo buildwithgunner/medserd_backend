@@ -75,13 +75,13 @@ class HomeVisitSeeder extends Seeder
 
         $areaModels = [];
         foreach ($areasData as $item) {
-            $areaModels[$item['name']] = ServiceArea::firstOrCreate(
+            $areaModels[$item['name']] = ServiceArea::updateOrCreate(
                 ['name' => $item['name']],
                 $item
             );
         }
 
-        // 3. Sample Professionals
+        // 3. Sample Professionals (distinct primary areas so distances & ETAs differ)
         $professionalsData = [
             [
                 'name' => 'Dr. Elena Vance',
@@ -117,7 +117,7 @@ class HomeVisitSeeder extends Seeder
                 'verification_status' => 'approved',
                 'is_available' => true,
                 'services' => ['Nursing care', 'Laboratory services'],
-                'areas' => ['Central City & Downtown', 'North Suburbs', 'South Metro'],
+                'areas' => ['North Suburbs', 'Central City & Downtown', 'South Metro'],
             ],
             [
                 'name' => 'Sarah Chen, DPT',
@@ -153,7 +153,7 @@ class HomeVisitSeeder extends Seeder
                 'verification_status' => 'approved',
                 'is_available' => true,
                 'services' => ['Pediatric Home Care', 'General consultation'],
-                'areas' => ['North Suburbs', 'South Metro', 'East Valley'],
+                'areas' => ['East Valley', 'South Metro', 'North Suburbs'],
             ],
         ];
 
@@ -162,10 +162,19 @@ class HomeVisitSeeder extends Seeder
             $assignedAreas = $pData['areas'];
             unset($pData['services'], $pData['areas']);
 
-            $prof = Professional::firstOrCreate(
-                ['email' => $pData['email']],
-                $pData
-            );
+            $prof = Professional::where('email', $pData['email'])
+                ->orWhere('name', $pData['name'])
+                ->first();
+
+            if (! $prof) {
+                $prof = Professional::create($pData);
+            } else {
+                $prof->update([
+                    'is_approved' => true,
+                    'verification_status' => 'approved',
+                    'is_available' => true,
+                ]);
+            }
 
             // Sync relationships
             $serviceIds = collect($assignedServices)->map(fn($name) => $serviceModels[$name]->id ?? null)->filter();

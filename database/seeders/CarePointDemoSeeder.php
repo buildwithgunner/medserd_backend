@@ -53,27 +53,35 @@ class CarePointDemoSeeder extends Seeder
             ]
         );
 
-        // 3. PROFESSIONAL LOGIN ACCOUNTS
+        // 3. PROFESSIONAL LOGIN ACCOUNTS (distinct local coordinates across Abuja)
         $professionalsData = [
             [
                 'name' => 'Dr. Elena Vance',
                 'email' => 'elena.vance@carepoint.com',
                 'phone' => '+1 (555) 019-2831',
+                'latitude' => 9.0765,
+                'longitude' => 7.3986,
             ],
             [
                 'name' => 'Nurse Marcus Reed',
                 'email' => 'marcus.reed@carepoint.com',
                 'phone' => '+1 (555) 014-9921',
+                'latitude' => 9.1082,
+                'longitude' => 7.4068,
             ],
             [
                 'name' => 'Sarah Chen, DPT',
                 'email' => 'sarah.chen@carepoint.com',
                 'phone' => '+1 (555) 018-4729',
+                'latitude' => 9.0544,
+                'longitude' => 7.3585,
             ],
             [
                 'name' => 'Dr. Michael Adebayo',
                 'email' => 'michael.adebayo@carepoint.com',
                 'phone' => '+1 (555) 012-3841',
+                'latitude' => 9.0467,
+                'longitude' => 7.5150,
             ],
         ];
 
@@ -87,6 +95,10 @@ class CarePointDemoSeeder extends Seeder
                     'password' => $password,
                     'role' => 'professional',
                     'phone' => $data['phone'],
+                    'latitude' => $data['latitude'],
+                    'longitude' => $data['longitude'],
+                    'is_online' => true,
+                    'location_updated_at' => now(),
                     'is_active' => true,
                 ]
             );
@@ -99,6 +111,9 @@ class CarePointDemoSeeder extends Seeder
             $professional->update([
                 'user_id' => $user->id,
                 'email' => $data['email'],
+                'is_approved' => true,
+                'verification_status' => 'approved',
+                'is_available' => true,
             ]);
 
             $professionalModels[$data['email']] = $professional;

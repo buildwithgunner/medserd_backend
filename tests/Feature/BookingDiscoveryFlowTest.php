@@ -135,7 +135,9 @@ class BookingDiscoveryFlowTest extends TestCase
         $this->patchJson("/api/v1/professional/bookings/{$booking->id}/status", [
             'status' => 'confirmed',
         ])->assertOk()
-          ->assertJsonPath('data.status', 'confirmed');
+          ->assertJsonPath('data.status', 'confirmed')
+          ->assertJsonPath('data.address', '12 Aminu Kano Crescent, Wuse 2, Abuja')
+          ->assertJsonPath('data.patient_phone', '08012345678');
 
         $this->postJson("/api/v1/professional/bookings/{$booking->id}/arrive")
             ->assertOk()
@@ -145,5 +147,51 @@ class BookingDiscoveryFlowTest extends TestCase
             'user_id' => $patient->id,
             'type' => 'clinician_arrived',
         ]);
+    }
+
+    public function test_unapproved_or_unrelated_professional_cannot_accept_or_confirm_arrival(): void
+    {
+        $patient = User::factory()->create(['password' => 'Password123!', 'role' => 'patient']);
+        $approvedUser = User::factory()->create(['password' => 'Password123!', 'role' => 'professional']);
+        $unapprovedUser = User::factory()->create(['password' => 'Password123!', 'role' => 'professional']);
+
+        $approvedPro = Professional::create([
+            'user_id' => $approvedUser->id,
+            'name' => 'Dr. Approved Owner',
+            'specialization' => 'General Medicine',
+            'is_approved' => true,
+            'verification_status' => 'approved',
+            'is_available' => true,
+        ]);
+
+        Professional::create([
+            'user_id' => $unapprovedUser->id,
+            'name' => 'Dr. Unapproved',
+            'specialization' => 'General Medicine',
+            'is_approved' => false,
+            'verification_status' => 'pending_review',
+            'is_available' => false,
+        ]);
+
+        $pendingBooking = Booking::create([
+            'user_id' => $patient->id,
+            'professional_id' => $approvedPro->id,
+            'scheduled_at' => now()->addDay(),
+            'patient_name' => $patient->name,
+            'patient_phone' => '08012345678',
+            'address' => '15 Maitama Ave, Abuja',
+            'concern_description' => 'Checkup',
+            'status' => 'pending',
+        ]);
+
+        // Unapproved professional gets 403
+        Sanctum::actingAs($unapprovedUser);
+        $this->postJson("/api/v1/professional/bookings/{$pendingBooking->id}/arrive")
+            ->assertStatus(403);
+
+        // Owner cannot confirm arrival while booking is still pending (422)
+        Sanctum::actingAs($approvedUser);
+        $this->postJson("/api/v1/professional/bookings/{$pendingBooking->id}/arrive")
+            ->assertStatus(422);
     }
 }
