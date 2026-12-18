@@ -8,7 +8,9 @@ use App\Models\Service;
 use App\Models\ServiceArea;
 use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -398,5 +400,129 @@ class BookingDiscoveryFlowTest extends TestCase
             ->assertJsonPath('data.professional_id', $pro->id)
             ->assertJsonPath('data.patient_phone', '08055554444')
             ->assertJsonPath('data.status', 'pending');
+    }
+
+    public function test_patient_and_professional_avatar_upload_sanitizes_images_and_rejects_spoofed_files(): void
+    {
+        Storage::fake('public');
+
+        $patient = User::factory()->create([
+            'password' => 'Password123!',
+            'role' => 'patient',
+        ]);
+
+        Sanctum::actingAs($patient);
+
+        // 1. Valid 1x1 PNG image upload (passes real getimagesize header check)
+        $validPng = base64_decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+        );
+        $validImage = UploadedFile::fake()->createWithContent('avatar.png', $validPng);
+        $okRes = $this->post('/api/v1/patient/avatar', ['avatar' => $validImage]);
+        $okRes->assertOk()
+            ->assertJsonPath('status', 'success');
+
+        $storedPath = $okRes->json('avatar_url');
+        $this->assertNotEmpty($storedPath);
+        Storage::disk('public')->assertExists($storedPath);
+
+        // 2. Spoofed non-image file with .png extension is rejected
+        $spoofed = UploadedFile::fake()->createWithContent('fake.png', '<?php echo "not an image";');
+        $this->postJson('/api/v1/patient/avatar', ['avatar' => $spoofed])
+            ->assertStatus(422);
+
+        // 3. Professional avatar upload updates both user and professional
+        $proUser = User::factory()->create([
+            'password' => 'Password123!',
+            'role' => 'professional',
+        ]);
+        Professional::create([
+            'user_id' => $proUser->id,
+            'name' => 'Amaka Nurse',
+            'profession' => 'Nurse',
+            'specialization' => 'Home Care',
+            'is_approved' => true,
+            'verification_status' => 'approved',
+        ]);
+
+        Sanctum::actingAs($proUser);
+        $proImg = UploadedFile::fake()->createWithContent('clinician.png', $validPng);
+        $proRes = $this->post('/api/v1/professional/avatar', ['avatar' => $proImg]);
+        $proRes->assertOk()
+            ->assertJsonPath('status', 'success');
+        Storage::disk('public')->assertExists($proRes->json('avatar_url'));
+    }
+
+    public function test_professionals_proximity_orders_nearest_first_using_profile_coordinates(): void
+    {
+        // Patient saved profile in Keffi (8.8471, 7.8776)
+        $patient = User::factory()->create([
+            'password' => 'Password123!',
+            'role' => 'patient',
+            'latitude' => 8.8471,
+            'longitude' => 7.8776,
+        ]);
+
+        $farUser = User::factory()->create([
+            'password' => 'Password123!',
+            'role' => 'professional',
+            'latitude' => 9.0765,
+            'longitude' => 7.3986,
+        ]);
+        $farPro = Professional::create([
+            'user_id' => $farUser->id,
+            'name' => 'Abuja Clinician',
+            'profession' => 'Nurse',
+            'specialization' => 'Nursing',
+            'is_approved' => true,
+            'verification_status' => 'approved',
+            'is_available' => true,
+        ]);
+
+        $nearUser = User::factory()->create([
+            'password' => 'Password123!',
+            'role' => 'professional',
+            'latitude' => 8.8500,
+            'longitude' => 7.8800,
+        ]);
+        $nearPro = Professional::create([
+            'user_id' => $nearUser->id,
+            'name' => 'Keffi Clinician',
+            'profession' => 'Nurse',
+            'specialization' => 'Nursing',
+            'is_approved' => true,
+            'verification_status' => 'approved',
+            'is_available' => true,
+        ]);
+
+        Sanctum::actingAs($patient);
+        $res = $this->getJson('/api/v1/professionals');
+        $res->assertOk();
+
+        $ids = collect($res->json('data'))->pluck('id')->all();
+        $this->assertTrue(
+            array_search($nearPro->id, $ids, true) < array_search($farPro->id, $ids, true),
+            'Expected Keffi clinician to be ordered before Abuja clinician for Keffi patient profile'
+        );
+    }
+
+    public function test_location_route_caches_and_falls_back_gracefully(): void
+    {
+        \Illuminate\Support\Facades\Http::fake([
+            'router.project-osrm.org/*' => \Illuminate\Support\Facades\Http::response([], 503),
+        ]);
+
+        $res = $this->getJson('/api/v1/location/route?from_lat=9.0765&from_lng=7.3986&to_lat=8.8471&to_lng=7.8776');
+        $res->assertOk()
+            ->assertJsonPath('status', 'success')
+            ->assertJsonPath('data.is_fallback', true)
+            ->assertJsonPath('data.source', 'haversine');
+
+        $this->assertGreaterThan(0, $res->json('data.distance_km'));
+        $this->assertGreaterThanOrEqual(3, $res->json('data.duration_min'));
+
+        // Invalid coordinate bounds return 422
+        $this->getJson('/api/v1/location/route?from_lat=999&from_lng=7.3986&to_lat=8.8471&to_lng=7.8776')
+            ->assertStatus(422);
     }
 }

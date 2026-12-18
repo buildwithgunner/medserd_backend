@@ -27,6 +27,7 @@ Route::prefix('v1')->group(function () {
 
     Route::get('/professionals', [ProfessionalController::class, 'index']);
     Route::get('/professionals/nearby', [LocationController::class, 'nearbyProfessionals']);
+    Route::get('/location/route', [LocationController::class, 'route']);
     Route::get('/professionals/{id}', [ProfessionalController::class, 'show'])->whereNumber('id');
 
     // ---------------------------------------------------------------
@@ -101,6 +102,7 @@ Route::prefix('v1')->group(function () {
         Route::prefix('patient')->group(function () {
             Route::get('/dashboard', [PatientController::class, 'dashboard']);
             Route::patch('/profile', [PatientController::class, 'updateProfile']);
+            Route::post('/avatar', [PatientController::class, 'uploadAvatar']);
             Route::patch('/bookings/{id}/cancel', [PatientController::class, 'cancelBooking'])->whereNumber('id');
         });
 
@@ -110,6 +112,7 @@ Route::prefix('v1')->group(function () {
         Route::prefix('professional')->group(function () {
             Route::get('/profile', [ProfessionalProfileController::class, 'show']);
             Route::put('/profile', [ProfessionalProfileController::class, 'update']);
+            Route::post('/avatar', [ProfessionalProfileController::class, 'uploadAvatar']);
 
             // KYC & Accreditation
             Route::get('/kyc', [ProfessionalKycController::class, 'show']);

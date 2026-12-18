@@ -99,4 +99,26 @@ class LocationController extends Controller
             'professionals' => $professionals,
         ]);
     }
+
+    public function route(Request $request, \App\Services\RoutingService $routing)
+    {
+        $validated = $request->validate([
+            'from_lat' => ['required', 'numeric', 'between:-90,90'],
+            'from_lng' => ['required', 'numeric', 'between:-180,180'],
+            'to_lat'   => ['required', 'numeric', 'between:-90,90'],
+            'to_lng'   => ['required', 'numeric', 'between:-180,180'],
+        ]);
+
+        $data = $routing->getRoute(
+            (float) $validated['from_lat'],
+            (float) $validated['from_lng'],
+            (float) $validated['to_lat'],
+            (float) $validated['to_lng']
+        );
+
+        return response()->json([
+            'status' => 'success',
+            'data'   => $data,
+        ]);
+    }
 }
