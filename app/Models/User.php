@@ -18,6 +18,7 @@ class User extends Authenticatable
         'role',
         'phone',
         'address',
+        'avatar_url',
         'is_active',
         'latitude',
         'longitude',

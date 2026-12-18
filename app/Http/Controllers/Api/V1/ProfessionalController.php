@@ -66,9 +66,14 @@ class ProfessionalController extends Controller
 
         $professionals = $query->orderByDesc('rating')->get();
 
-        // Optional proximity enrichment when patient lat/lng are provided
-        $patientLat = is_numeric($request->query('lat')) ? (float) $request->query('lat') : null;
-        $patientLng = is_numeric($request->query('lng')) ? (float) $request->query('lng') : null;
+        // Optional proximity enrichment when patient lat/lng or saved profile coords are available
+        $authUser = $request->user('sanctum');
+        $patientLat = is_numeric($request->query('lat'))
+            ? (float) $request->query('lat')
+            : ($authUser && $authUser->latitude !== null ? (float) $authUser->latitude : null);
+        $patientLng = is_numeric($request->query('lng'))
+            ? (float) $request->query('lng')
+            : ($authUser && $authUser->longitude !== null ? (float) $authUser->longitude : null);
 
         if ($patientLat !== null && $patientLng !== null) {
             $professionals = $professionals->map(function (Professional $prof) use ($patientLat, $patientLng) {

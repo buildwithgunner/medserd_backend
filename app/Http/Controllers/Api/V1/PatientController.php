@@ -69,13 +69,19 @@ class PatientController extends Controller
         $user = $request->user();
 
         $validator = Validator::make($request->all(), [
-            'name'    => 'required|string|max:255',
-            'phone'   => 'nullable|string|max:50',
-            'address' => 'nullable|string|max:500',
+            'name'      => 'required|string|max:255',
+            'phone'     => 'nullable|string|max:50',
+            'address'   => 'nullable|string|max:500',
+            'latitude'  => 'nullable|numeric|between:-90,90',
+            'longitude' => 'nullable|numeric|between:-180,180',
         ]);
 
         if ($validator->fails()) {
-            return response()->json(['status' => 'error', 'errors' => $validator->errors()], 422);
+            return response()->json([
+                'status'  => 'error',
+                'message' => $validator->errors()->first(),
+                'errors'  => $validator->errors(),
+            ], 422);
         }
 
         $user->update($validator->validated());
@@ -84,6 +90,41 @@ class PatientController extends Controller
             'status'  => 'success',
             'message' => 'Profile updated successfully.',
             'user'    => $user->fresh(),
+        ]);
+    }
+
+    /**
+     * Upload and sanitize patient profile avatar.
+     */
+    public function uploadAvatar(Request $request, \App\Services\AvatarService $avatarService): JsonResponse
+    {
+        $validator = Validator::make($request->all(), [
+            'avatar' => 'required|file|image|mimes:jpg,jpeg,png,webp|max:5120',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'status'  => 'error',
+                'message' => $validator->errors()->first(),
+                'errors'  => $validator->errors(),
+            ], 422);
+        }
+
+        $user = $request->user();
+        $stored = $avatarService->storeSanitized(
+            $request->file('avatar'),
+            $user->id,
+            $user->avatar_url
+        );
+
+        $user->update(['avatar_url' => $stored['path']]);
+
+        return response()->json([
+            'status'          => 'success',
+            'message'         => 'Profile photo updated.',
+            'avatar_url'      => $stored['path'],
+            'avatar_full_url' => $stored['url'],
+            'user'            => $user->fresh(),
         ]);
     }
 

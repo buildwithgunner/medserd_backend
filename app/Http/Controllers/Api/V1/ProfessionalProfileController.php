@@ -102,6 +102,58 @@ class ProfessionalProfileController extends Controller
     }
 
     /**
+     * Upload and sanitize professional profile avatar.
+     */
+    public function uploadAvatar(Request $request, \App\Services\AvatarService $avatarService): JsonResponse
+    {
+        $user = $request->user();
+        if ($user->role !== 'professional') {
+            return response()->json(['message' => 'Unauthorized'], 403);
+        }
+
+        $validator = Validator::make($request->all(), [
+            'avatar' => 'required|file|image|mimes:jpg,jpeg,png,webp|max:5120',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'status'  => 'error',
+                'message' => $validator->errors()->first(),
+                'errors'  => $validator->errors(),
+            ], 422);
+        }
+
+        $professional = Professional::firstOrCreate(
+            ['user_id' => $user->id],
+            [
+                'name'                => $user->name,
+                'email'               => $user->email,
+                'specialization'      => 'General Healthcare',
+                'verification_status' => 'incomplete',
+                'is_approved'         => false,
+            ]
+        );
+
+        $stored = $avatarService->storeSanitized(
+            $request->file('avatar'),
+            $user->id,
+            $professional->avatar_url ?: $user->avatar_url
+        );
+
+        $user->update(['avatar_url' => $stored['path']]);
+        $professional->update(['avatar_url' => $stored['path']]);
+
+        return response()->json([
+            'status'          => 'success',
+            'message'         => 'Profile photo updated.',
+            'avatar_url'      => $stored['path'],
+            'avatar_full_url' => $stored['url'],
+            'user'            => $user->fresh(),
+            'data'            => $professional->fresh(),
+        ]);
+    }
+
+    /**
      * Get all bookings assigned to this professional.
      */
     public function bookings(Request $request): JsonResponse
