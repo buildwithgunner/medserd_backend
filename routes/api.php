@@ -22,13 +22,19 @@ Route::prefix('v1')->group(function () {
     // ---------------------------------------------------------------
     // Public: Services & Professionals Directory
     // ---------------------------------------------------------------
-    Route::get('/services', [ServiceController::class, 'index']);
-    Route::get('/services/{id}', [ServiceController::class, 'show'])->whereNumber('id');
+    Route::middleware('throttle:public-read')->group(function () {
+        Route::get('/services', [ServiceController::class, 'index']);
+        Route::get('/services/{id}', [ServiceController::class, 'show'])->whereNumber('id');
 
-    Route::get('/professionals', [ProfessionalController::class, 'index']);
-    Route::get('/professionals/nearby', [LocationController::class, 'nearbyProfessionals']);
-    Route::get('/location/route', [LocationController::class, 'route']);
-    Route::get('/professionals/{id}', [ProfessionalController::class, 'show'])->whereNumber('id');
+        Route::get('/professionals', [ProfessionalController::class, 'index']);
+        Route::get('/professionals/{id}', [ProfessionalController::class, 'show'])->whereNumber('id');
+    });
+
+    // Scraping / GPS-enumeration-prone public reads
+    Route::middleware('throttle:geo-lookup')->group(function () {
+        Route::get('/professionals/nearby', [LocationController::class, 'nearbyProfessionals']);
+        Route::get('/location/route', [LocationController::class, 'route']);
+    });
 
     // ---------------------------------------------------------------
     // Public: Authentication & OTP Flows
@@ -53,34 +59,45 @@ Route::prefix('v1')->group(function () {
         Route::post('/reset-password', [AuthController::class, 'resetPassword'])
             ->middleware('throttle:otp-verify');
 
-        // Social OAuth (uncomment once SocialAuthController exists)
-         Route::get('/{provider}/redirect', [SocialAuthController::class, 'redirect'])
-            ->whereIn('provider', ['google', 'apple']);
-         Route::match(['get', 'post'], '/{provider}/callback', [SocialAuthController::class, 'callback'])
-            ->whereIn('provider', ['google', 'apple']);
+        // Social OAuth
+        Route::get('/{provider}/redirect', [SocialAuthController::class, 'redirect'])
+            ->whereIn('provider', ['google', 'apple'])
+            ->middleware('throttle:oauth');
+        Route::match(['get', 'post'], '/{provider}/callback', [SocialAuthController::class, 'callback'])
+            ->whereIn('provider', ['google', 'apple'])
+            ->middleware('throttle:oauth');
     });
 
     // ---------------------------------------------------------------
     // Public: Booking / 24-7 Dispatch request & Paystack Webhook
     // ---------------------------------------------------------------
-    Route::post('/dispatch', [DispatchController::class, 'store']);
-    Route::post('/payment/webhook', [PaymentController::class, 'webhook']);
+    Route::post('/dispatch', [DispatchController::class, 'store'])
+        ->middleware('throttle:dispatch-create');
+    Route::post('/payment/webhook', [PaymentController::class, 'webhook'])
+        ->middleware('throttle:webhook');
 
     // ---------------------------------------------------------------
     // Authenticated Endpoints
     // ---------------------------------------------------------------
-    Route::middleware('auth:sanctum')->group(function () {
+    Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
 
         // Auth
         Route::get('/auth/me', [AuthController::class, 'me']);
         Route::post('/auth/logout', [AuthController::class, 'logout']);
-        Route::post('/auth/set-password', [AuthController::class, 'setPassword']);  
+        Route::post('/auth/set-password', [AuthController::class, 'setPassword'])
+            ->middleware('throttle:password-update');
+        Route::post('/auth/change-password', [AuthController::class, 'changePassword'])
+            ->middleware('throttle:password-update');
+
         // Payments / Paystack Escrow
-        Route::post('/payment/initialize', [PaymentController::class, 'initializeEscrow']);
-        Route::post('/payments/paystack/verify', [PaymentController::class, 'verify']);
+        Route::post('/payment/initialize', [PaymentController::class, 'initializeEscrow'])
+            ->middleware('throttle:payment-init');
+        Route::post('/payments/paystack/verify', [PaymentController::class, 'verify'])
+            ->middleware('throttle:payment-init');
 
         // Bookings (shared – role logic inside controller)
-        Route::post('/bookings', [BookingController::class, 'store']);
+        Route::post('/bookings', [BookingController::class, 'store'])
+            ->middleware('throttle:booking-create');
         Route::get('/bookings', [BookingController::class, 'index']);
         Route::get('/bookings/{id}', [BookingController::class, 'show'])->whereNumber('id');
         Route::patch('/bookings/{id}/status', [BookingController::class, 'updateStatus'])->whereNumber('id');
@@ -96,14 +113,14 @@ Route::prefix('v1')->group(function () {
         Route::get('/consultations/{id}', [ConsultationController::class, 'show'])->whereNumber('id');
         Route::patch('/consultations/{id}', [ConsultationController::class, 'update'])->whereNumber('id');
 
-
-      // ---------------------------------------------------------------
+        // ---------------------------------------------------------------
         // Patient Routes
         // ---------------------------------------------------------------
         Route::prefix('patient')->group(function () {
             Route::get('/dashboard', [PatientController::class, 'dashboard']);
             Route::patch('/profile', [PatientController::class, 'updateProfile']);
-            Route::post('/avatar', [PatientController::class, 'uploadAvatar']);
+            Route::post('/avatar', [PatientController::class, 'uploadAvatar'])
+                ->middleware('throttle:uploads');
             Route::patch('/bookings/{id}/cancel', [PatientController::class, 'cancelBooking'])->whereNumber('id');
         });
 
@@ -113,16 +130,19 @@ Route::prefix('v1')->group(function () {
         Route::prefix('professional')->group(function () {
             Route::get('/profile', [ProfessionalProfileController::class, 'show']);
             Route::put('/profile', [ProfessionalProfileController::class, 'update']);
-            Route::post('/avatar', [ProfessionalProfileController::class, 'uploadAvatar']);
+            Route::post('/avatar', [ProfessionalProfileController::class, 'uploadAvatar'])
+                ->middleware('throttle:uploads');
 
             // KYC & Accreditation
             Route::get('/kyc', [ProfessionalKycController::class, 'show']);
-            Route::post('/kyc/submit', [ProfessionalKycController::class, 'submit']);
+            Route::post('/kyc/submit', [ProfessionalKycController::class, 'submit'])
+                ->middleware('throttle:uploads');
 
             Route::get('/bookings', [ProfessionalProfileController::class, 'bookings']);
             Route::patch('/bookings/{id}/status', [ProfessionalProfileController::class, 'updateBookingStatus'])->whereNumber('id');
             Route::post('/bookings/{id}/arrive', [ProfessionalProfileController::class, 'confirmArrival'])->whereNumber('id');
-            Route::post('/location', [LocationController::class, 'updateLocation']);
+            Route::post('/location', [LocationController::class, 'updateLocation'])
+                ->middleware('throttle:location-ping');
             Route::post('/offline', [LocationController::class, 'setOffline']);
         });
 
@@ -166,12 +186,13 @@ Route::prefix('v1')->group(function () {
 
             // Service areas
             Route::get('/service-areas', [AdminController::class, 'serviceAreas']);
-             Route::post('/service-areas', [AdminController::class, 'storeServiceArea']);
-             Route::patch('/service-areas/{id}', [AdminController::class, 'updateServiceArea'])->whereNumber('id');
+            Route::post('/service-areas', [AdminController::class, 'storeServiceArea']);
+            Route::patch('/service-areas/{id}', [AdminController::class, 'updateServiceArea'])->whereNumber('id');
             Route::delete('/service-areas/{id}', [AdminController::class, 'destroyServiceArea'])->whereNumber('id');
         });
 
         Route::get('/bookings/{bookingId}/messages', [MessageController::class, 'index'])->whereNumber('bookingId');
-        Route::post('/bookings/{bookingId}/messages', [MessageController::class, 'store'])->whereNumber('bookingId');
+        Route::post('/bookings/{bookingId}/messages', [MessageController::class, 'store'])
+            ->middleware('throttle:messages-send');
     });
 });
