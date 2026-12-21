@@ -5,8 +5,6 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Str;
 use Laravel\Socialite\Facades\Socialite;
 
 class SocialAuthController extends Controller
@@ -26,8 +24,8 @@ class SocialAuthController extends Controller
             return redirect()->away($frontendUrl . '/login?error=oauth_failed');
         }
 
-        $email = $socialUser->getEmail();
-        if (! $email) {
+        $email = strtolower(trim((string) $socialUser->getEmail()));
+        if ($email === '') {
             return redirect()->away($frontendUrl . '/login?error=missing_email');
         }
 
@@ -35,10 +33,14 @@ class SocialAuthController extends Controller
             ['email' => $email],
             [
                 'name' => $socialUser->getName() ?: $socialUser->getNickname() ?: 'User',
-                'password' => Hash::make(Str::random(32)),
+                'password' => null,
                 'email_verified_at' => now(),
             ]
         );
+
+        if (! $user->hasVerifiedEmail()) {
+            $user->markEmailAsVerified();
+        }
 
         $token = $user->createToken('social-auth')->plainTextToken;
 
