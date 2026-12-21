@@ -11,6 +11,15 @@ use Illuminate\Support\Facades\Validator;
 
 class PaymentController extends Controller
 {
+    private function dashboardPathForRole(?string $role): string
+    {
+        return match (strtolower((string) $role)) {
+            'admin' => '/admin/dashboard',
+            'professional', 'clinician' => '/professional/dashboard',
+            default => '/patient/dashboard',
+        };
+    }
+
     public function initializeEscrow(Request $request): JsonResponse
     {
         $validator = Validator::make($request->all(), [
@@ -43,15 +52,17 @@ class PaymentController extends Controller
         $amountInKobo = (int) round(((float) $amountInNaira) * 100);
 
         $frontendUrl = rtrim((string) config('app.frontend_url', env('FRONTEND_URL', 'http://localhost:8081')), '/');
+        $callbackUrl = $frontendUrl . $this->dashboardPathForRole($user->role);
 
         $response = Http::withToken($secretKey)
             ->post('https://api.paystack.co/transaction/initialize', [
                 'email' => $user->email ?: ($booking->patient_email ?? 'patient@medserd.com'),
                 'amount' => $amountInKobo,
-                'callback_url' => $frontendUrl . '/',
+                'callback_url' => $callbackUrl,
                 'metadata' => [
                     'booking_id' => $booking->id,
                     'customer_name' => $user->name,
+                    'role' => $user->role,
                     'custom_fields' => [
                         [
                             'display_name' => 'Service Booking ID',
