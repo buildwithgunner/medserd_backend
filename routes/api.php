@@ -74,7 +74,7 @@ Route::prefix('v1')->group(function () {
         // Auth
         Route::get('/auth/me', [AuthController::class, 'me']);
         Route::post('/auth/logout', [AuthController::class, 'logout']);
-
+        Route::post('/auth/set-password', [AuthController::class, 'setPassword']);  
         // Payments / Paystack Escrow
         Route::post('/payment/initialize', [PaymentController::class, 'initializeEscrow']);
         Route::post('/payments/paystack/verify', [PaymentController::class, 'verify']);
@@ -96,7 +96,8 @@ Route::prefix('v1')->group(function () {
         Route::get('/consultations/{id}', [ConsultationController::class, 'show'])->whereNumber('id');
         Route::patch('/consultations/{id}', [ConsultationController::class, 'update'])->whereNumber('id');
 
-        // ---------------------------------------------------------------
+
+      // ---------------------------------------------------------------
         // Patient Routes
         // ---------------------------------------------------------------
         Route::prefix('patient')->group(function () {

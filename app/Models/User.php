@@ -31,6 +31,10 @@ class User extends Authenticatable
         'remember_token',
     ];
 
+    protected $appends = [
+        'has_password',
+    ];
+
     protected $casts = [
         'email_verified_at' => 'datetime',
         'password' => 'hashed',
@@ -40,6 +44,11 @@ class User extends Authenticatable
         'is_online' => 'boolean',
         'location_updated_at' => 'datetime',
     ];
+
+    public function getHasPasswordAttribute(): bool
+    {
+        return !empty($this->password);
+    }
 
     public function professional()
     {

@@ -212,39 +212,48 @@ class AuthController extends Controller
         // 1. users table (patient / professional / admin-on-users)
         $user = User::whereRaw('LOWER(email) = ?', [$email])->first();
 
-        if ($user && Hash::check($request->password, $user->password)) {
-            if (isset($user->is_active) && ! $user->is_active) {
+        if ($user) {
+            if (empty($user->password)) {
                 return response()->json([
                     'status' => 'error',
-                    'message' => 'This account has been deactivated.',
-                ], 403);
+                    'message' => 'This account uses Google sign-in and has no password set yet. Sign in with Google or set a password in your profile.',
+                ], 422);
             }
 
-            if (! $user->hasVerifiedEmail()) {
+            if (Hash::check($request->password, $user->password)) {
+                if (isset($user->is_active) && ! $user->is_active) {
+                    return response()->json([
+                        'status' => 'error',
+                        'message' => 'This account has been deactivated.',
+                    ], 403);
+                }
+
+                if (! $user->hasVerifiedEmail()) {
+                    return response()->json([
+                        'status' => 'error',
+                        'message' => 'Please verify your email address before logging in.',
+                        'requires_verification' => true,
+                        'email' => $user->email,
+                    ], 403);
+                }
+
+                $token = $user->createToken('auth_token')->plainTextToken;
+                $user->load('professional');
+
                 return response()->json([
-                    'status' => 'error',
-                    'message' => 'Please verify your email address before logging in.',
-                    'requires_verification' => true,
-                    'email' => $user->email,
-                ], 403);
+                    'status' => 'success',
+                    'access_token' => $token,
+                    'token_type' => 'Bearer',
+                    'user' => $user,
+                ]);
             }
-
-            $token = $user->createToken('auth_token')->plainTextToken;
-            $user->load('professional');
-
-            return response()->json([
-                'status' => 'success',
-                'access_token' => $token,
-                'token_type' => 'Bearer',
-                'user' => $user,
-            ]);
         }
 
         // 2. Optional separate admins table
         if (class_exists(Admin::class)) {
             $admin = Admin::whereRaw('LOWER(email) = ?', [$email])->first();
 
-            if ($admin && Hash::check($request->password, $admin->password)) {
+            if ($admin && ! empty($admin->password) && Hash::check($request->password, $admin->password)) {
                 $token = $admin->createToken('auth_token')->plainTextToken;
 
                 $adminData = $admin->toArray();
@@ -263,6 +272,46 @@ class AuthController extends Controller
             'status' => 'error',
             'message' => 'Invalid email or password.',
         ], 401);
+    }
+
+    /**
+     * Allow Google/OAuth users without a password to create a local password once.
+     */
+    public function setPassword(Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        if (! empty($user->password)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Password is already set. Use password reset or change password instead.',
+            ], 422);
+        }
+
+        $validator = Validator::make($request->all(), [
+            'password' => ['required', 'string', Password::min(8), 'confirmed'],
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $validator->errors()->first(),
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        $user->forceFill([
+            'password' => $request->password, // cast as hashed on User
+        ])->save();
+
+        $user->load('professional');
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Password created successfully. You can now sign in with email and password or Google.',
+            'has_password' => true,
+            'user' => $user,
+        ]);
     }
 
     /**
