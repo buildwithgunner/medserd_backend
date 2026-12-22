@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Events\LocationUpdated;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use Illuminate\Http\Request;
@@ -24,12 +25,22 @@ class LocationController extends Controller
             'is_online' => ['sometimes', 'boolean'],
         ]);
 
+        $isOnline = $validated['is_online'] ?? true;
+
         $user->update([
             'latitude'            => $validated['latitude'],
             'longitude'           => $validated['longitude'],
-            'is_online'           => $validated['is_online'] ?? true,
+            'is_online'           => $isOnline,
             'location_updated_at' => now(),
         ]);
+
+        broadcast(new LocationUpdated(
+            userId: (int) $user->id,
+            latitude: (float) $validated['latitude'],
+            longitude: (float) $validated['longitude'],
+            updatedAt: $user->location_updated_at?->toIso8601String() ?? now()->toIso8601String(),
+            isOnline: (bool) $isOnline,
+        ));
 
         return response()->json([
             'message'             => 'Location synced',
@@ -40,9 +51,21 @@ class LocationController extends Controller
 
     public function setOffline(Request $request)
     {
-        $request->user()->update([
+        $user = $request->user();
+
+        $user->update([
             'is_online' => false,
         ]);
+
+        if ($user->latitude !== null && $user->longitude !== null) {
+            broadcast(new LocationUpdated(
+                userId: (int) $user->id,
+                latitude: (float) $user->latitude,
+                longitude: (float) $user->longitude,
+                updatedAt: now()->toIso8601String(),
+                isOnline: false,
+            ));
+        }
 
         return response()->json([
             'message' => 'You are now offline',
