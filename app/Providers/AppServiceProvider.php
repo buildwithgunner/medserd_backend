@@ -58,7 +58,7 @@ class AppServiceProvider extends ServiceProvider
             $email = strtolower((string) $request->input('email'));
             return [
                 Limit::perMinute(8)->by($request->ip()),
-                Limit::perMinute(5)->decayMinutes(15)->by($email . '|' . $request->ip()),
+                Limit::perMinutes(15, 5)->by($email . '|' . $request->ip()),
             ];
         });
 
