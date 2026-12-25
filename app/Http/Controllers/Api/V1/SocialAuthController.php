@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use Laravel\Socialite\Facades\Socialite;
 
 class SocialAuthController extends Controller
@@ -33,7 +35,7 @@ class SocialAuthController extends Controller
             ['email' => $email],
             [
                 'name' => $socialUser->getName() ?: $socialUser->getNickname() ?: 'User',
-                'password' => null,
+                'password' => Hash::make(Str::random(32)),
                 'email_verified_at' => now(),
             ]
         );
