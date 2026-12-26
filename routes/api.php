@@ -91,10 +91,10 @@ Route::prefix('v1')->group(function () {
 
         // Payments / Paystack Escrow
         Route::post('/payment/initialize', [PaymentController::class, 'initializeEscrow'])
-            ->middleware('throttle:payment-init');
-        Route::post('/payments/paystack/verify', [PaymentController::class, 'verify'])
-            ->middleware('throttle:payment-init');
-
+    ->middleware('throttle:payment-init');
+Route::post('/payments/paystack/verify', [PaymentController::class, 'verify'])
+    ->middleware('throttle:payment-init');
+Route::get('/payments/{reference}/status', [PaymentController::class, 'status']);
         // Bookings (shared – role logic inside controller)
         Route::post('/bookings', [BookingController::class, 'store'])
             ->middleware('throttle:booking-create');
