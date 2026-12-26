@@ -7,16 +7,48 @@ use App\Models\Admin;
 use App\Models\Professional;
 use App\Models\User;
 use App\Services\OtpService;
+use App\Services\TurnstileService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rules\Password;
 
 class AuthController extends Controller
 {
-    public function __construct(private OtpService $otpService) {}
+    public function __construct(
+        private OtpService $otpService,
+        private TurnstileService $turnstileService,
+    ) {}
+
+    private function verifyTurnstile(Request $request): ?JsonResponse
+    {
+        $token = $request->input('turnstile_token');
+
+        if (app()->environment('production') && (! is_string($token) || trim($token) === '')) {
+            return response()->json([
+                'status'  => 'error',
+                'message' => 'CAPTCHA verification is required. Please complete the challenge and retry.',
+            ], 422);
+        }
+
+        if (! $this->turnstileService->verify(is_string($token) ? $token : null, $request->ip())) {
+            Log::channel('security')->warning('turnstile_verification_failed', [
+                'ip'    => $request->ip(),
+                'path'  => $request->path(),
+                'email' => $request->filled('email') ? strtolower(trim((string) $request->email)) : null,
+            ]);
+
+            return response()->json([
+                'status'  => 'error',
+                'message' => 'CAPTCHA verification failed. Please retry.',
+            ], 422);
+        }
+
+        return null;
+    }
 
     /**
      * Register a new user (patient or professional) and send email verification OTP.
@@ -27,6 +59,7 @@ class AuthController extends Controller
             'name'             => 'required|string|max:255',
             'email'            => 'required|string|email|max:255|unique:users',
             'password'         => ['required', 'string', 'min:8', 'confirmed'],
+            'turnstile_token'  => 'nullable|string',
             'role'             => 'nullable|in:patient,professional',
             'phone'            => 'nullable|string|max:50',
             // optional professional fields
@@ -45,6 +78,10 @@ class AuthController extends Controller
                 'message' => $validator->errors()->first(),
                 'errors'  => $validator->errors(),
             ], 422);
+        }
+
+        if ($failed = $this->verifyTurnstile($request)) {
+            return $failed;
         }
 
         $role = $request->role ?? 'patient';
@@ -92,7 +129,7 @@ class AuthController extends Controller
                 return $user;
             });
         } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::error('Registration failed', [
+            Log::error('Registration failed', [
                 'email' => $email,
                 'role'  => $role,
                 'error' => $e->getMessage(),
@@ -167,7 +204,8 @@ class AuthController extends Controller
     public function resendVerificationOtp(Request $request): JsonResponse
     {
         $validator = Validator::make($request->all(), [
-            'email' => 'required|email',
+            'email'           => 'required|email',
+            'turnstile_token' => 'nullable|string',
         ]);
 
         if ($validator->fails()) {
@@ -175,6 +213,10 @@ class AuthController extends Controller
                 'status' => 'error',
                 'errors' => $validator->errors(),
             ], 422);
+        }
+
+        if ($failed = $this->verifyTurnstile($request)) {
+            return $failed;
         }
 
         $email = strtolower(trim($request->email));
@@ -320,7 +362,8 @@ class AuthController extends Controller
     public function forgotPassword(Request $request): JsonResponse
     {
         $validator = Validator::make($request->all(), [
-            'email' => 'required|email',
+            'email'           => 'required|email',
+            'turnstile_token' => 'nullable|string',
         ]);
 
         if ($validator->fails()) {
@@ -328,6 +371,10 @@ class AuthController extends Controller
                 'status' => 'error',
                 'errors' => $validator->errors(),
             ], 422);
+        }
+
+        if ($failed = $this->verifyTurnstile($request)) {
+            return $failed;
         }
 
         $email = strtolower(trim($request->email));
