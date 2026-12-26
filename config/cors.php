@@ -10,12 +10,9 @@ $envOrigins = array_filter(array_map(
     explode(',', (string) env('CORS_ALLOWED_ORIGINS', ''))
 ));
 
-$allowedOrigins =$envOrigins !== []
+$allowedOrigins = $envOrigins !== []
     ? $envOrigins
-    : (app()->environment('local')
-        ? array_merge($defaultOrigins, ['http://localhost:5173', 'http://127.0.0.1:5173'])
-        : $defaultOrigins);
-
+    : $defaultOrigins;
 return [
 
     /*
