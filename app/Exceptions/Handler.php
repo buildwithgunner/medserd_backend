@@ -4,6 +4,8 @@ namespace App\Exceptions;
 
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Exceptions\Handler as ExceptionHandler;
+use Illuminate\Http\Exceptions\ThrottleRequestsException;
+use Illuminate\Support\Facades\Log;
 use Throwable;
 
 class Handler extends ExceptionHandler
@@ -43,7 +45,26 @@ class Handler extends ExceptionHandler
     public function register(): void
     {
         $this->reportable(function (Throwable $e) {
-            //
+            if ($e instanceof AuthenticationException) {
+                $request = request();
+                Log::channel('security')->warning('http.401.unauthenticated', [
+                    'ip' => $request?->ip(),
+                    'method' => $request?->method(),
+                    'path' => $request?->path(),
+                    'user_agent' => $request?->userAgent(),
+                ]);
+            }
+
+            if ($e instanceof ThrottleRequestsException) {
+                $request = request();
+                Log::channel('security')->notice('http.429.rate_limited', [
+                    'ip' => $request?->ip(),
+                    'method' => $request?->method(),
+                    'path' => $request?->path(),
+                    'retry_after' => $e->getHeaders()['Retry-After'] ?? null,
+                    'user_agent' => $request?->userAgent(),
+                ]);
+            }
         });
     }
 
