@@ -3,6 +3,7 @@
 $defaultOrigins = [
     'https://medserd.com',
     'https://www.medserd.com',
+    'https://app.medserd.com',
 ];
 
 $envOrigins = array_filter(array_map(
